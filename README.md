@@ -1,6 +1,8 @@
-# 智能体脂秤 · Miuix 重构版 2.0.0
+# 智能体脂秤 · Miuix 重构版 2.1.0
 
-基于 [maoziban/smart-body-scale-android](https://github.com/maoziban/smart-body-scale-android) 的 UI 重构：Material 3 → [Miuix](https://github.com/compose-miuix-ui/miuix)，按澎湃 OS 4 视觉语言重做。蓝牙、BIA 算法、数据库与同步逻辑保持原样，测量数据仅存本机。
+基于 [maoziban/smart-body-scale-android](https://github.com/maoziban/smart-body-scale-android) 的 UI 重构：Material 3 → [Miuix](https://github.com/compose-miuix-ui/miuix)，按澎湃 OS 4 视觉语言重做。2.1.0 起修复了阿福体脂秤的阻抗协议与体脂算法，并新增与官方一致的三段式测量流程；测量数据仅存本机。
+
+> 📋 完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ---
 
@@ -206,3 +208,32 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 
 ### 3. 版本
 `versionCode 20` / `versionName 2.0.0`，应用内「关于软件」同步显示 2.0.0。
+
+---
+
+## 十一、2.1.0（AFU 阻抗修复 + 三段式测量流程）
+
+### 1. 核心：修复阿福体脂秤阻抗恒为 1344Ω
+
+此前体脂率等指标完全错误（曾算出 34.2%，官方为 27.7%）。对照社区逆向项目 `WeighTrace` 与实测日志逐字节定位并修复：
+
+- AFU 协议用 `byte[18]` 的 opcode 区分帧（`D5` 体重 / `D6` 阻抗 / `D8` 历史 / `DF` 设置），旧代码只认 `byte[2]`，把携带真实阻抗的 D6 帧丢了。
+- 去掉会让秤进入「仅体重」模式的 `FD 37` 握手包，改为只发 20 字节 `AC 27 profileCommand`（性别/年龄/身高/时区）。
+- D5 体重帧的 `byte[8/9]`（`05 40`=1344Ω）是占位常量，不再当作阻抗；真实阻抗只来自 D6 帧的多路 ADC。
+- 秤是「先测体重 → 固定数值 → 再测体脂」的两阶段流程，阻抗帧比体重锁定晚 6~7 秒，改为真实阻抗到达后覆盖保存。
+
+**真机效果**：阻抗从恒定 1344Ω 变为真实值（446/459/461Ω 等），体脂率 27.1%~27.5%，与官方 App 27.7% 误差 0.2%~0.6%。
+
+### 2. 三段式测量进度条
+
+首页新增与官方阿福 App 一致的进度条：**体重测量 → 体脂测量 → 测量完成**，Miuix 风格（居中收敛、小节点、细连接线、进行中呼吸动效）。新增 `weightStable` 状态，只有体重真正稳定保持才进入体脂测量阶段；修复「一碰秤就完成」；体脂测量中下秤立即兜底保存体重，支持只量体重即称即走。
+
+### 3. 其它修复
+
+- 配对页底部两按钮样式统一并加间距；首页「还未绑定体脂秤」卡片不再遮挡进度条。
+- WebDAV 恢复时同名成员合并，测量记录 `memberId` 同步重映射。
+- Zepp Life 上传接口改为 `api-mifit.zepp.com` 的 `weightRecords`（旧接口 404）；登录体系迁移到小米账号尚未实施。
+- 修复小米体脂秤 2 控制位偏移（稳定/阻抗/斤/离秤标志在 byte1）。
+
+### 4. 版本与验证
+`versionCode 22` / `versionName 2.1.0`；单元测试 103 项通过；真机完成完整称重链路验证。
