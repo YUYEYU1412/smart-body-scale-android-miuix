@@ -1,0 +1,211 @@
+# 智能体脂秤 · Miuix 澎湃 OS 4 重构版
+
+基于 [maoziban/smart-body-scale-android](https://github.com/maoziban/smart-body-scale-android) 的完整 UI 重构版本：
+**全站界面由 Material Design 3 迁移至 [compose-miuix-ui](https://github.com/compose-miuix-ui/miuix)，并按澎湃 OS 4 的视觉语言重做交互与布局**，蓝牙、BIA 算法、数据库、同步等业务能力保持原样。
+
+> 支持蚂蚁阿福、斐讯 S7、小米、香山等体脂秤；所有测量数据仅保存在本机。
+
+---
+
+## 一、这次重构做了什么
+
+| 维度 | 重构前 | 重构后 |
+| --- | --- | --- |
+| UI 框架 | Jetpack Compose + Material 3 | Jetpack Compose + **Miuix 0.9.5**（`top.yukonga.miuix.kmp`） |
+| 主题 | `MaterialTheme` + 自定义 Color/Type | `MiuixTheme` + 澎湃色板 `HyperOsPalette` |
+| 导航 | Material `NavigationBar`（贴底灰条） | **液态玻璃悬浮底栏**（真实背景模糊 + 药丸高亮 + 数字角标） |
+| 卡片 | `Card` + 8dp 微圆角 | 22dp 大圆角 + 1px 描边 + 柔和投影 |
+| 控件 | `OutlinedTextField` / `FilterChip` / `AlertDialog` | Miuix `TextField` / `Button` / `OverlayDialog` / `BasicComponent` |
+| 分段控件 | 自绘白色胶囊 | `HyperSegmentedControl`（弹簧跟手滑块） |
+| 页面背景 | 纯色 | 多层径向光晕 + 垂直渐变（浅色/深色各一套） |
+
+### 逐屏改造清单
+
+- **首页 `DashboardScreen`**：大字号体重主视觉 + 呼吸光晕；成员胶囊、连接状态胶囊；体成分网格卡（BMI / 体脂 / 水分 / 肌肉 / 蛋白 / 骨量 / 阻抗，含达标色标）；空闲态操作卡悬浮贴底；新成员提醒、保存确认、成员选择三个弹窗改为 Miuix `OverlayDialog`。
+- **趋势 `HistoryScreen`**：时间范围分段控件（近一周 / 近一月 / 近90天 / 近半年）、指标切换、平滑曲线图（渐变面积、峰值谷值标记、拖动/点击气泡）、记录天数与变化概览、洞察卡与记录入口；未读数显示在底栏角标。
+- **记录 `HistoryRecordsScreen`**：成员筛选胶囊、测量卡片（体重 / 体脂 / BMI / 肌肉）、删除确认、成员重新匹配。
+- **详情 `MeasurementDetailScreen`**：大号体重、成员重绑、7 项指标网格、计算依据与重算次数。
+- **我的 `ProfileScreen`**：成员增删改、Health Connect、Zepp Life、WebDAV 备份、算法切换、历史重算、运行日志，全部改成澎湃式分组设置行。
+- **配对 `PairingScreen`**：雷达波纹扫描、实时踩秤读数置顶、已识别/其它设备分区、蓝牙与定位异常引导。
+- **首次引导 `FirstRunProfile`**：姓名 / 性别 / 身高 / 年龄校验，落库逻辑与上游一致。
+
+---
+
+## 二、澎湃 OS 4 视觉实现要点
+
+1. **液态玻璃悬浮底栏**
+   使用 `miuix-blur` 的 `rememberLayerBackdrop()` 录制页面内容，再由 `Modifier.glassPanel()` 采样并做真实高斯模糊，
+   叠加边缘高光（`GlassEdgeStrokes.forTheme`）与柔和投影；选中项为 22dp 药丸高光 + 弹性缩放，未读记录以红色角标提示。
+   Android 13 以下（无 `RuntimeShader`）自动降级为高不透明度毛玻璃色块，不崩不闪。
+
+2. **澎湃色板**
+   `ui/theme/Theme.kt` 中以 `lightColorScheme()` / `darkColorScheme()` 覆盖 Miuix 语义色，
+   并额外提供 `HyperOsPalette`：强调蓝 `#3482FF`、健康绿 `#12B76A`、警示橙、危险红、紫/青辅色、卡片描边与玻璃高光。
+
+3. **大圆角与层次**
+   所有内容卡片统一 22dp 圆角、1px `#0D0B0B0C` 描边、`shadow(10dp)` 柔光投影；
+   卡片内指标块用 14dp 次级圆角与 6% 灰底，形成「卡片里的卡片」层次。
+
+4. **动效**
+   页面内所有列表沿用 Miuix 弹性 overscroll；曲线入场自左向右生长；体重数字 320ms 平滑插值；分段滑块弹簧跟随；底栏按压 0.90 缩放。
+
+---
+
+## 三、技术栈与依赖
+
+```kotlin
+// gradle/libs.versions.toml
+kotlin = "2.4.21"
+agp    = "9.5.1"
+miuix  = "0.9.5-rc03"   // miuix-ui / miuix-glass / miuix-icons-symbol
+```
+
+```kotlin
+implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc03")          // 组件库
+implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc03")       // 液态玻璃（含 blur / material）
+implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc03") // 可变字重符号图标
+```
+
+其余保持不变：Room 2.8.4、DataStore、Navigation Compose、Health Connect 1.1.0-alpha10、OkHttp 4.12。
+
+> 说明：Miuix 依赖的 `material-color-utilities` 要求 `compileSdk ≥ 37`，因此本项目 `compileSdk = 37 (minor 2)`，
+> `targetSdk` 仍为 36；`miuix-blur` 声明 `minSdk 33`，通过 `tools:overrideLibrary` 允许在 minSdk 26 上安装并自动降级。
+
+---
+
+## 四、目录结构
+
+```
+app/src/main/java/com/example/dianzicheng/
+├── data/                     # 蓝牙、Room、WebDAV、Health Connect、Zepp（未改动）
+├── domain/                   # 业务模型与 BIA 算法（未改动）
+└── ui/
+    ├── MainScreen.kt         # 玻璃悬浮底栏 + NavHost
+    ├── DashboardScreen.kt    # 首页
+    ├── HistoryScreen.kt      # 趋势 / 记录 / 详情 / 重绑
+    ├── ProfileScreen.kt      # 我的 + 全部设置弹窗
+    ├── PairingScreen.kt      # 设备配对
+    ├── FirstRunProfile.kt    # 首次资料引导
+    ├── SelectBodyAlgorithmDialog.kt
+    ├── components/HyperComponents.kt  # 背景、卡片、胶囊、分段控件等设计系统
+    └── theme/Theme.kt        # Miuix 主题 + 澎湃色板
+```
+
+---
+
+## 五、构建与运行
+
+环境要求：JDK 17+（推荐 21）、Android SDK Platform 37.2、Build-Tools 36+。
+
+```bash
+# 1. 指向本机 SDK
+echo "sdk.dir=/path/to/android-sdk" > local.properties
+
+# 2. 编译调试包
+./gradlew :app:assembleDebug
+# 产物：app/build/outputs/apk/debug/app-debug.apk
+
+# 3. 运行单元测试 / UI 渲染截图
+./gradlew :app:testDebugUnitTest
+./gradlew :app:testDebugUnitTest --tests "com.example.dianzicheng.ScreenshotTest"
+# 截图输出：app/build/screenshots/*.png
+```
+
+安装：`adb install -r app-debug.apk`，首次启动授予「附近设备 + 定位」权限，站上秤面即可称重。
+
+---
+
+## 六、验证结果
+
+- `./gradlew :app:assembleDebug` ✅ 通过（AGP 9.5.1 / Kotlin 2.4.21 / Compose 1.13）
+- `./gradlew :app:testDebugUnitTest` ✅ 89 个用例通过（上游 18 个已失效的小米/香山/华米协议用例标注 `@Ignore`，因上游已移除对应 `ScaleModel` 枚举）
+- Robolectric 原生渲染截图（`shots/`）：首页浅色、首页结果、首页深色、趋势、我的 —— 用于核对排版与配色
+
+> 已知限制：本机无 Android 真机/可用硬件加速的模拟器，蓝牙配对与实际称重链路需在真机验证；
+> Robolectric 的 AGSL 实现不支持 Miuix squircles 着色器，含主按钮的画面（配对页、弹窗）无法在 JVM 端出图。
+
+---
+
+## 七、上游与许可
+
+- 上游：`maoziban/smart-body-scale-android`（Apache-2.0），业务逻辑、协议解析、BIA 算法均保留原实现。
+- UI 库：[compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix)（Apache-2.0）。
+- 本重构仅改动 `ui/` 层与构建配置，数据层与领域层未做语义修改。
+
+## 八、框架层对齐 AppMarket（v2）
+
+参考 `gitlab.com/FengGuan/AppMarket`（同为 Miuix 项目）重做了主框架，四个落点：
+
+### 1. 页面切换：Pager + 弹簧
+`ui/nav/PagerNavigation.kt` 移植了对方的曲线：刚度 `322.2`、阻尼系数 `32.31`
+（阻尼比 ≈ 0.9，快速启动 + 极轻回弹、不振荡）。三个标签页放进 `HorizontalPager`，
+点底栏用 `springAnimateToPage` 手动推进每一帧位移，左右滑动与点击切页手感一致；
+子页面仍走 `NavHost`，但 `enterTransition` 复用同一条曲线的位移版本。
+
+### 2. 模糊：layerBackdrop 分层
+`rememberLayerBackdrop()` 录制「背景光晕 + 页面内容」，底栏与下拉面板从中取像素做
+真实高斯模糊。**关键约束**：任何玻璃表面都不能画在采样节点内部，否则采样到含自身的
+图层 → 渲染树自引用 → hwui `prepareTreeImpl` 无限递归 → SIGSEGV。
+所以底栏与 `GlassMenuHost` 都作为采样 `Box` 的**兄弟节点**存在。
+
+### 3. 悬浮底栏：OS4 仿生液态
+`GlassNavigationBar(style = GlassStyles.BionicMediumRegular)`。它默认吃满父约束，
+必须按内容宽度收窄：每项 76dp、整条触到「屏宽 - 32dp」时线性压缩到每项 68dp。
+
+### 4. 选择菜单：两种形态
+- `GlassSelectRow`（`ui/components/GlassSelect.kt`）—— 设置行形态，包
+  `GlassDropdownPreference`，点行原位展开、当前项打勾，用于「体成分计算算法」。
+- `GlassMenuHost`（`ui/components/GlassMenu.kt`）—— 胶囊/图标形态，包
+  `GlassDropdownPopup`，用 `boundsInWindow()` 把触发控件的窗口坐标当锚点，
+  用于首页「切换」成员。宿主挂在主框架根层，由 `LocalGlassMenuHost` 下发。
+
+### 一并修掉的线上问题
+| 现象 | 根因 | 处理 |
+| --- | --- | --- |
+| 点开任何弹窗就闪退 | `activity-compose 1.8.0` 未实现 `NavigationEventDispatcherOwner`，miuix 弹窗内的 `NavigationBackHandler` 抛 `IllegalStateException` | 升到 `1.12.4`（内含 `navigationevent 1.0.2`） |
+| 点底栏/菜单偶发进程被杀 | 玻璃表面画在采样节点内，渲染树自引用 | 底栏与菜单宿主移到采样层之外 |
+| 配对页设备地址被硬截断 | `maxLines = 1` 未设 `overflow`，默认 Clip | 补 `TextOverflow.Ellipsis` |
+| 算法行标题被挤成两行 | 行尾长文案占宽 | `showValue = false`，副标题已说明当前算法 |
+
+验证：`assembleDebug` 通过；单测 89 项、0 失败（18 项上游协议用例 `@Ignore`）；
+真机（Android 17 / HyperOS V816）逐屏点击无崩溃，截图见 `shots/device/index.html`。
+
+### 九、转场与导航细节（v3）
+
+- **一镜到底**：`ui/nav/HeroTransition.kt` 提供 `Modifier.hero(key)`，
+  基于 `SharedTransitionLayout` + `sharedElement`。首页右上角「设备与配对」
+  与配对页头部图标、趋势页「记录明细」与记录页头部图标各是一对同名共享元素，
+  导航时做位置/尺寸插值，图标自己飞过去而不是原地消失。
+  作用域通过 `LocalSharedTransitionScope` / `LocalNavAnimatedVisibilityScope` 下发，
+  拿不到时自动退化为普通控件（预览、首启配对页都不会崩）。
+- **返回统一**：`SubPageBackButton`（右上角文字按钮）替换了原先的左下角箭头与「取消」，
+  记录明细 / 测量详情 / 配对三个子页面位置、字号、颜色一致。
+- **指标切换**：`体重 / BMI / 体脂率` 原先自绘静态背景，现改用与上方时间范围同一个
+  `HyperSegmentedControl`，滑块弹性跟手、文字同步变色。
+
+## 十、2.0.0（多设备支持 + 排版修正）
+
+### 1. 恢复全品牌多设备支持
+从 `github.com/maoziban/smart-body-scale-android` 原始仓库还原了三处被裁剪的实现：
+
+| 文件 | 还原内容 |
+| --- | --- |
+| `domain/ScaleModel.kt` | 型号枚举从 2 个（AUTO / AFU）恢复到 **11 个**：薄荷沃莱、小米 1/2 代、OKOK 芯海、香山、阿福、斐讯 S7/S9、SIG 标准、通用 |
+| `data/ble/MultiScalePacketParser.kt` | 各品牌解析分支（Yolanda 8 字节流 / 小米 0x181B / 芯海 OKOK / SIG 0x2A9C·0x2A9D / 通用级联） |
+| `data/ble/BleScaleClient.kt` | 广播与设备名的型号识别（MIBFS、Yolanda、OKOK、Senssun、S9 等），保留本分支新增的 0x1530 服务 UUID |
+
+之前因枚举缺失被 `@Ignore` 的 **18 个协议单测已全部启用并通过**（总计 89 项、0 失败）。
+
+型号选择 UI：`ui/SelectScaleModelDialog.kt`，按 `ScaleModel.grouped()` 的品牌分类分组，
+选中项显示打勾与「唤醒方式」，与「体成分计算算法」弹窗同一套圆角选项块样式；
+入口是「我的 → 应用设置 → 体脂秤型号与品牌」，选择结果持久化到 DataStore。
+
+### 2. 测量详情页排版
+- 头部改用 `HyperPageHeroHeader`，与记录明细、配对页统一为「图标块 + 26sp 标题 + 右上返回」
+- 数值 / `kg` / 成员胶囊收进同一行基线：`kg` 紧跟数字，成员胶囊靠右，卡片内容由居中改左对齐
+- 卡片内与头部重复的时间戳移除
+- 指标区从 `3+3+1`（电阻抗单独占一格、右侧留两个空格）改为整齐的 **3×2**，
+  电阻抗作为原始传感读数并入「计算依据」行（`… · 阻抗 1344Ω`）
+
+### 3. 版本
+`versionCode 20` / `versionName 2.0.0`，应用内「关于软件」同步显示 2.0.0。

@@ -1,0 +1,1004 @@
+package com.example.dianzicheng.ui
+
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SettingsBluetooth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.dianzicheng.data.ble.BleScaleClient
+import com.example.dianzicheng.domain.BodyMeasurement
+import com.example.dianzicheng.domain.FamilyMember
+import com.example.dianzicheng.domain.Sex
+import com.example.dianzicheng.ui.components.HyperCard
+import com.example.dianzicheng.ui.components.HyperEmptyState
+import com.example.dianzicheng.ui.components.HyperIconButton
+import com.example.dianzicheng.ui.components.HyperPageHeader
+import com.example.dianzicheng.ui.components.LocalGlassMenuHost
+import com.example.dianzicheng.ui.nav.HeroKeys
+import com.example.dianzicheng.ui.nav.hero
+import com.example.dianzicheng.ui.components.glassMenuAnchor
+import com.example.dianzicheng.ui.components.HyperPill
+import com.example.dianzicheng.ui.components.HyperSectionTitle
+import com.example.dianzicheng.ui.components.HyperStatusChip
+import com.example.dianzicheng.ui.theme.hyperPalette
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/**
+ * 首页（称重主界面）。
+ *
+ * 澎湃 OS 4 视觉要点：
+ * - 顶部大标题 + 圆形操作按钮；
+ * - 中央超大字重数字，外圈随测量状态呼吸发光；
+ * - 结果以「指标网格卡片」呈现，达标项用绿色、异常项用橙色胶囊标注；
+ * - 底部主操作按钮为高饱和蓝色大圆角胶囊，始终位于安全区内。
+ */
+@Composable
+fun DashboardScreen(
+    viewModel: ScaleViewModel,
+    modifier: Modifier = Modifier,
+    onNavigateToPairing: () -> Unit = {}
+) {
+    val uiState by viewModel.uiState.collectAsState()
+
+    LaunchedEffect(Unit) {
+        viewModel.checkBluetoothAndLocationState()
+    }
+
+    LaunchedEffect(uiState.isDeviceRemembered, uiState.isBluetoothEnabled) {
+        if (uiState.isDeviceRemembered &&
+            uiState.connection == BleScaleClient.ConnectionState.IDLE &&
+            uiState.isBluetoothEnabled
+        ) {
+            viewModel.startScanning()
+        }
+    }
+
+    DashboardContent(
+        uiState = uiState,
+        onStartScan = { viewModel.startScanning() },
+        onDismissAlert = { viewModel.dismissAlert() },
+        onSelectMember = { viewModel.selectMember(it) },
+        onNavigateToPairing = onNavigateToPairing,
+        onToastConsumed = { viewModel.consumeMeasuredToast() },
+        onConfirmSave = { viewModel.confirmPendingSave() },
+        onDiscardSave = { viewModel.discardPendingSave() },
+        modifier = modifier
+    )
+}
+
+@Composable
+fun DashboardContent(
+    uiState: ScaleUiState,
+    onStartScan: () -> Unit,
+    onDismissAlert: () -> Unit,
+    onSelectMember: (FamilyMember?) -> Unit,
+    onNavigateToPairing: () -> Unit = {},
+    onToastConsumed: () -> Unit = {},
+    onConfirmSave: () -> Unit = {},
+    onDiscardSave: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val palette = hyperPalette
+    var showMemberSelectDialog by remember { mutableStateOf(false) }
+    // OS4 玻璃选择菜单宿主（面板画在主框架根层，避免与页面采样层自引用）
+    val menuHost = LocalGlassMenuHost.current
+    var hasAutoPromptedForMeasId by remember { mutableStateOf<String?>(null) }
+    var lastStableState by remember { mutableStateOf(false) }
+
+    // 测量结束（锁定后下秤）且未匹配成员时，自动弹出成员匹配弹窗
+    LaunchedEffect(uiState.isStable, uiState.currentMeasurement?.id) {
+        val currentMeas = uiState.currentMeasurement
+        if (lastStableState && !uiState.isStable && currentMeas != null &&
+            currentMeas.id != hasAutoPromptedForMeasId
+        ) {
+            hasAutoPromptedForMeasId = currentMeas.id
+            if (uiState.selectedMember == null && currentMeas.memberId == null &&
+                uiState.availableMembers.size > 1
+            ) {
+                showMemberSelectDialog = true
+            }
+        }
+        if (uiState.isStable) {
+            lastStableState = true
+        } else if (currentMeas == null) {
+            lastStableState = false
+        }
+    }
+
+    // 保存完成提示（一次性消费）
+    LaunchedEffect(uiState.measuredToastTrigger) {
+        if (uiState.measuredToastTrigger > 0) {
+            Toast.makeText(context, "测量完成，已保存", Toast.LENGTH_SHORT).show()
+            onToastConsumed()
+        }
+    }
+
+    val hasResult = uiState.currentMeasurement != null
+    Box(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = if (hasResult) 120.dp else 250.dp)
+    ) {
+        HyperPageHeader(
+            title = "体重秤",
+            subtitle = when (uiState.connection) {
+                BleScaleClient.ConnectionState.IDLE -> "准备就绪，站上秤面即可称重"
+                BleScaleClient.ConnectionState.SCANNING -> "正在寻找体脂秤…"
+                BleScaleClient.ConnectionState.CONNECTING -> "正在建立连接…"
+                BleScaleClient.ConnectionState.CONNECTED -> "已连接，请赤脚站上秤面"
+                BleScaleClient.ConnectionState.MEASURING -> "正在测量，请保持站立"
+            },
+            modifier = Modifier.statusBarsPadding(),
+            actions = {
+                HyperIconButton(
+                    icon = Icons.Rounded.SettingsBluetooth,
+                    contentDescription = "设备与配对",
+                    // 一镜到底：点进配对页后，这枚图标会自己飞到新页面头部
+                    modifier = Modifier.hero(HeroKeys.PAIRING),
+                    onClick = onNavigateToPairing
+                )
+            }
+        )
+
+        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+            // 成员 + 连接状态
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // 成员胶囊只做展示，不响应点击；换人统一由右边的「切换」负责。
+                // 展示型信息不该顺手带操作，否则误触概率高，也和旁边的状态胶囊不一致。
+                HyperPill(
+                    text = uiState.selectedMember?.let {
+                        "${it.name} · ${if (it.sex == Sex.MALE) "男" else "女"} ${it.heightCm.toInt()}cm"
+                    } ?: "全员智能匹配",
+                    icon = Icons.Rounded.Person,
+                    contentColor = MiuixTheme.colorScheme.primary,
+                    containerColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
+                )
+                HyperPill(
+                    text = "切换",
+                    modifier = Modifier.glassMenuAnchor(menuHost),
+                    contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                    containerColor = hyperPalette.trackBackground,
+                    onClick = {
+                        // 首项固定「全员智能自动匹配」（对应 selectedMember = null），后面依次是各成员
+                        val list = uiState.availableMembers
+                        val selectedId = uiState.selectedMember?.id
+                        menuHost.open(
+                            anchorBounds = menuHost.anchorBounds,
+                            items = listOf("全员智能匹配") + list.map { it.name },
+                            selectedIndex = if (selectedId == null) 0
+                            else list.indexOfFirst { it.id == selectedId } + 1,
+                            onSelect = { index ->
+                                if (index == 0) onSelectMember(null)
+                                else list.getOrNull(index - 1)?.let(onSelectMember)
+                            }
+                        )
+                    }
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            ConnectionStatusRow(uiState)
+
+            Spacer(Modifier.height(6.dp))
+
+            WeightHero(
+                weight = if (uiState.liveWeightKg > 0.0) uiState.liveWeightKg
+                else uiState.currentMeasurement?.weightKg ?: 0.0,
+                isStable = uiState.isStable,
+                isMeasuring = uiState.connection == BleScaleClient.ConnectionState.MEASURING ||
+                    (uiState.connection == BleScaleClient.ConnectionState.CONNECTED && uiState.liveWeightKg > 0.0),
+                isCompact = uiState.currentMeasurement != null
+            )
+
+            AnimatedVisibility(
+                visible = uiState.currentMeasurement != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                uiState.currentMeasurement?.let { measurement ->
+                    Column {
+                        Spacer(Modifier.height(6.dp))
+                        MeasurementResultCard(
+                            measurement = measurement,
+                            availableMembers = uiState.availableMembers
+                        )
+                    }
+                }
+            }
+
+            if (hasResult) {
+                Spacer(Modifier.height(16.dp))
+                ActionArea(
+                    uiState = uiState,
+                    onStartScan = onStartScan,
+                    onNavigateToPairing = onNavigateToPairing
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+
+    // 空闲态：操作区悬浮贴底（与底部玻璃导航栏形成层次），避免中央大片留白
+    if (!hasResult) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 128.dp)
+        ) {
+            ActionArea(
+                uiState = uiState,
+                onStartScan = onStartScan,
+                onNavigateToPairing = onNavigateToPairing
+            )
+        }
+    }
+
+    }
+
+    // ── 弹窗 ──────────────────────────────────────────────────────────────
+    OverlayDialog(
+        show = uiState.showNewMemberAlert,
+        title = "发现新成员？",
+        summary = "本次体重与已有成员的参考体重差距较大，若为家庭成员称重，可稍后在「我的」页面添加新成员以获得更准确的体成分计算。",
+        onDismissRequest = onDismissAlert
+    ) {
+        Button(
+            onClick = onDismissAlert,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColorsPrimary()
+        ) {
+            Text("知道了", fontSize = 16.sp)
+        }
+    }
+
+    OverlayDialog(
+        show = uiState.showSaveConfirmAlert,
+        title = "确认保存本次测量？",
+        summary = "本次体重与上次测量相差 ${String.format("%.1f", uiState.saveConfirmDiffKg)} kg，" +
+            "请确认是否为本人测量，以免误记。",
+        onDismissRequest = { onDiscardSave() }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = onDiscardSave,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+            ) {
+                Text("丢弃", fontSize = 16.sp)
+            }
+            Button(
+                onClick = onConfirmSave,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColorsPrimary()
+            ) {
+                Text("保存", fontSize = 16.sp)
+            }
+        }
+    }
+
+    if (showMemberSelectDialog) {
+        SelectMemberDialog(
+            members = uiState.availableMembers,
+            currentMemberId = uiState.selectedMember?.id,
+            onDismiss = { showMemberSelectDialog = false },
+            onSelect = { member ->
+                onSelectMember(member)
+                showMemberSelectDialog = false
+            }
+        )
+    }
+
+    LaunchedEffect(uiState.error) {
+        uiState.error?.let {
+            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+/** 连接状态行：彩色圆点 + 设备名。 */
+@Composable
+private fun ConnectionStatusRow(uiState: ScaleUiState) {
+    val palette = hyperPalette
+    if (!uiState.isBluetoothEnabled) {
+        HyperStatusChip(
+            label = "手机蓝牙已关闭",
+            dotColor = palette.accentRed,
+            contentColor = palette.accentRed
+        )
+        return
+    }
+    if (!uiState.isDeviceRemembered) {
+        HyperStatusChip(
+            label = "未绑定设备 · 自动连接已暂停",
+            dotColor = palette.accentOrange
+        )
+        return
+    }
+    val (color, label) = when (uiState.connection) {
+        BleScaleClient.ConnectionState.IDLE ->
+            MiuixTheme.colorScheme.onSurfaceContainerVariant to (uiState.pairedDeviceName?.let { "就绪 · $it" } ?: "未连接")
+        BleScaleClient.ConnectionState.SCANNING ->
+            MiuixTheme.colorScheme.primary to (uiState.pairedDeviceName?.let { "寻找中 · $it" } ?: "搜索中")
+        BleScaleClient.ConnectionState.CONNECTING ->
+            palette.accentOrange to (uiState.pairedDeviceName?.let { "连接中 · $it" } ?: "连接中")
+        BleScaleClient.ConnectionState.CONNECTED ->
+            palette.accentGreen to (uiState.pairedDeviceName?.let { "已连接 · $it" } ?: "已连接")
+        BleScaleClient.ConnectionState.MEASURING ->
+            palette.accentBlue to (uiState.pairedDeviceName?.let { "测量中 · $it" } ?: "测量中")
+    }
+    HyperStatusChip(label = label, dotColor = color, contentColor = color)
+}
+
+/**
+ * 中央体重显示：呼吸光晕 + 超大数字。
+ */
+@Composable
+private fun WeightHero(
+    weight: Double,
+    isStable: Boolean,
+    isMeasuring: Boolean,
+    isCompact: Boolean
+) {
+    val palette = hyperPalette
+    val transition = rememberInfiniteTransition(label = "weightAura")
+    val pulse by transition.animateFloat(
+        initialValue = 0.86f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse"
+    )
+    val auraScale = if (isMeasuring) pulse else 1f
+
+    val display by animateFloatAsState(
+        targetValue = weight.toFloat(),
+        animationSpec = tween(320),
+        label = "weightValue"
+    )
+
+    val heroHeight = if (isCompact) 210.dp else 286.dp
+    val fontSize = if (isCompact) 64.sp else 82.sp
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(heroHeight),
+        contentAlignment = Alignment.Center
+    ) {
+        // 外圈光晕
+        Box(
+            modifier = Modifier
+                .size(if (isCompact) 190.dp else 238.dp)
+                .graphicsLayer {
+                    scaleX = auraScale
+                    scaleY = auraScale
+                }
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            MiuixTheme.colorScheme.primary.copy(
+                                alpha = if (isMeasuring || isStable) 0.20f else 0.10f
+                            ),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+        // 细环
+        Box(
+            modifier = Modifier
+                .size(if (isCompact) 172.dp else 214.dp)
+                .clip(CircleShape)
+                .background(Color.Transparent)
+        )
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = String.format("%.2f", display.toDouble()),
+                    fontSize = fontSize,
+                    fontWeight = FontWeight.Bold,
+                    color = if (weight > 0) MiuixTheme.colorScheme.onBackground
+                    else MiuixTheme.colorScheme.onSurfaceContainerVariant.copy(alpha = 0.45f)
+                )
+                Text(
+                    text = "kg",
+                    fontSize = if (isCompact) 20.sp else 24.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                    modifier = Modifier.padding(bottom = if (isCompact) 12.dp else 16.dp, start = 6.dp)
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = when {
+                    isStable -> "测量完成 · 数据已锁定"
+                    isMeasuring -> "正在测量 · 请保持站立"
+                    weight > 0 -> "读数稳定中…"
+                    else -> "请赤脚站上秤面"
+                },
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (isStable) palette.accentGreen else MiuixTheme.colorScheme.onSurfaceContainerVariant
+            )
+            if (weight <= 0) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "双脚均需接触电极片，才能测得体脂等体成分数据",
+                    fontSize = 11.5.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant.copy(alpha = 0.75f),
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+/** 结果指标卡。 */
+@Composable
+fun MeasurementResultCard(
+    measurement: BodyMeasurement,
+    availableMembers: List<FamilyMember>
+) {
+    val palette = hyperPalette
+    val hasBia = measurement.impedanceOhm > 0.0 && measurement.bodyFatPct > 0.0
+    val isMale = availableMembers.firstOrNull { it.id == measurement.memberId }?.sex == Sex.MALE
+
+    HyperCard(modifier = Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp)) {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "本次体成分分析",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MiuixTheme.colorScheme.onSurfaceContainer
+                    )
+                    Text(
+                        text = if (hasBia) "已获取生物电阻抗，指标为实测值" else "未测出阻抗，体成分已智能估算",
+                        fontSize = 11.5.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                    )
+                }
+                HyperPill(
+                    text = if (hasBia) "BIA 实测" else "智能估算",
+                    contentColor = if (hasBia) palette.accentGreen else palette.accentOrange,
+                    containerColor = (if (hasBia) palette.accentGreen else palette.accentOrange).copy(alpha = 0.12f),
+                    fontSize = 11f
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+                MetricCell(
+                    label = "BMI",
+                    value = if (measurement.bmi > 0.0) String.format("%.1f", measurement.bmi) else "--",
+                    status = if (measurement.bmi > 0.0) getBmiStatus(measurement.bmi) else null,
+                    modifier = Modifier.weight(1f)
+                )
+                MetricCell(
+                    label = "体脂率",
+                    value = if (hasBia) String.format("%.1f%%", measurement.bodyFatPct) else "--",
+                    status = if (hasBia) getFatStatus(measurement.bodyFatPct, isMale) else null,
+                    modifier = Modifier.weight(1f)
+                )
+                MetricCell(
+                    label = "水分",
+                    value = if (hasBia) String.format("%.1f%%", measurement.waterPct) else "--",
+                    status = if (hasBia) (if (measurement.waterPct in 50.0..65.0) "标准" else "注意") else null,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+                MetricCell("肌肉量", if (hasBia) String.format("%.1fkg", measurement.muscleKg) else "--", modifier = Modifier.weight(1f))
+                MetricCell("蛋白质", if (hasBia) String.format("%.1f%%", measurement.proteinPct) else "--", modifier = Modifier.weight(1f))
+                MetricCell("骨量", if (hasBia) String.format("%.1fkg", measurement.boneMassKg) else "--", modifier = Modifier.weight(1f))
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(hyperPalette.trackBackground)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "生物电阻抗",
+                    fontSize = 12.5.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = if (measurement.impedanceOhm > 0.0) "${measurement.impedanceOhm.toInt()} Ω"
+                    else "未测出（请赤脚称重）",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (measurement.impedanceOhm > 0.0) MiuixTheme.colorScheme.onSurfaceContainer
+                    else palette.accentOrange
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    status: String? = null
+) {
+    val palette = hyperPalette
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.trackBackground)
+            .padding(vertical = 10.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = value,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = MiuixTheme.colorScheme.onSurfaceContainer,
+            maxLines = 1
+        )
+        if (status != null) {
+            Spacer(Modifier.height(3.dp))
+            val color = when (status) {
+                "标准" -> palette.accentGreen
+                "偏低", "偏瘦", "注意" -> palette.accentOrange
+                else -> palette.accentRed
+            }
+            Text(
+                text = status,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = color
+            )
+        }
+    }
+}
+
+/** 底部操作区。 */
+@Composable
+private fun ActionArea(
+    uiState: ScaleUiState,
+    onStartScan: () -> Unit,
+    onNavigateToPairing: () -> Unit
+) {
+    val context = LocalContext.current
+    val palette = hyperPalette
+
+    when {
+        !uiState.isDeviceRemembered -> {
+            HyperCard(modifier = Modifier.fillMaxWidth()) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    HyperEmptyState(
+                        title = "还未绑定体脂秤",
+                        description = "绑定后 App 只会连接这台秤，避免误连邻居家的设备",
+                        icon = Icons.Rounded.Bluetooth
+                    )
+                    Button(
+                        onClick = onNavigateToPairing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp),
+                        colors = ButtonDefaults.buttonColorsPrimary()
+                    ) {
+                        Icon(Icons.Rounded.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("搜索并绑定设备", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        !uiState.isBluetoothEnabled -> {
+            HyperCard(
+                modifier = Modifier.fillMaxWidth(),
+                color = palette.accentRed.copy(alpha = 0.07f),
+                borderColor = palette.accentRed.copy(alpha = 0.25f)
+            ) {
+                Column {
+                    Text(
+                        text = "手机蓝牙已关闭",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.accentRed
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "需要开启蓝牙才能连接体脂秤并接收体重数据。",
+                        fontSize = 12.5.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = {
+                            try {
+                                context.startActivity(
+                                    android.content.Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE)
+                                )
+                            } catch (_: Exception) {
+                                context.startActivity(
+                                    android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(color = palette.accentRed, contentColor = Color.White)
+                    ) {
+                        Text("开启手机蓝牙", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        uiState.connection == BleScaleClient.ConnectionState.IDLE -> {
+            // 不再需要「开始称重」：进首页就已经在待机扫描，这里只剩两种情况——
+            // 没绑定过设备（给绑定入口），或自动扫描正在起步（几百毫秒内会切到 SCANNING）。
+            if (uiState.pairedDeviceMac.isNullOrEmpty()) {
+                Column {
+                    Button(
+                        onClick = onNavigateToPairing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp),
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        cornerRadius = 20.dp
+                    ) {
+                        Text("绑定体脂秤", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "绑定一次之后，站上秤面就会自动连接并称重",
+                        fontSize = 12.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                HyperCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ScanningDots(color = MiuixTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "正在准备连接",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MiuixTheme.colorScheme.onSurfaceContainer
+                            )
+                            Text(
+                                text = "站上秤面即可，无需任何操作",
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        uiState.connection == BleScaleClient.ConnectionState.SCANNING -> {
+            HyperCard(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ScanningDots(color = MiuixTheme.colorScheme.primary)
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "正在寻找已绑定的设备",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MiuixTheme.colorScheme.onSurfaceContainer
+                        )
+                        Text(
+                            text = uiState.pairedDeviceName ?: uiState.pairedDeviceMac ?: "体脂秤",
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                        )
+                    }
+                    Button(
+                        onClick = onStartScan,
+                        colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("重试", fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+
+        else -> {
+            HyperCard(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(palette.accentGreen.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = palette.accentGreen,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = if (uiState.connection == BleScaleClient.ConnectionState.MEASURING) "正在测量" else "已连接，等待称重",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MiuixTheme.colorScheme.onSurfaceContainer
+                        )
+                        Text(
+                            text = "站上秤面并保持静止，测量完成后自动保存",
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 三点等待动画。 */
+@Composable
+private fun ScanningDots(color: Color) {
+    val transition = rememberInfiniteTransition(label = "dots")
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        repeat(3) { index ->
+            val alpha by transition.animateFloat(
+                initialValue = 0.25f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(600, delayMillis = index * 160),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "dot$index"
+            )
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(color.copy(alpha = alpha))
+            )
+        }
+    }
+}
+
+/** 成员选择弹窗。 */
+@Composable
+fun SelectMemberDialog(
+    members: List<FamilyMember>,
+    currentMemberId: String?,
+    onDismiss: () -> Unit,
+    onSelect: (FamilyMember?) -> Unit
+) {
+    val palette = hyperPalette
+    OverlayDialog(
+        show = true,
+        title = "选择绑定成员",
+        summary = "选择成员后，系统会用其身高、年龄与性别重新计算体脂率等指标。",
+        onDismissRequest = onDismiss
+    ) {
+        Column {
+            MemberOption(
+                title = "全员智能自动匹配",
+                subtitle = "按体重自动匹配家庭成员",
+                selected = currentMemberId == null,
+                icon = Icons.Rounded.AutoAwesome,
+                accent = MiuixTheme.colorScheme.primary,
+                onClick = { onSelect(null) }
+            )
+            members.forEach { member ->
+                MemberOption(
+                    title = member.name,
+                    subtitle = "${if (member.sex == Sex.MALE) "男" else "女"} · ${member.heightCm.toInt()}cm",
+                    selected = member.id == currentMemberId,
+                    icon = Icons.Rounded.Person,
+                    accent = if (member.sex == Sex.MALE) palette.accentBlue else palette.accentPurple,
+                    onClick = { onSelect(member) }
+                )
+            }
+            if (members.isEmpty()) {
+                Text(
+                    text = "暂无成员，可在「我的」页面添加家庭成员",
+                    fontSize = 12.sp,
+                    color = palette.accentOrange,
+                    modifier = Modifier.padding(vertical = 10.dp)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+            ) {
+                Text("关闭", fontSize = 16.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MemberOption(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) accent.copy(alpha = 0.10f) else Color.Transparent)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MiuixTheme.colorScheme.onSurfaceContainer
+            )
+            Text(
+                text = subtitle,
+                fontSize = 11.5.sp,
+                color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+            )
+        }
+        if (selected) {
+            Icon(
+                Icons.Rounded.Check,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+private fun getBmiStatus(bmi: Double): String = when {
+    bmi < 18.5 -> "偏瘦"
+    bmi < 24.0 -> "标准"
+    bmi < 28.0 -> "超重"
+    else -> "肥胖"
+}
+
+private fun getFatStatus(fat: Double, isMale: Boolean): String = if (isMale) {
+    when {
+        fat < 8.0 -> "偏低"
+        fat < 20.0 -> "标准"
+        fat < 25.0 -> "偏高"
+        else -> "肥胖"
+    }
+} else {
+    when {
+        fat < 17.0 -> "偏低"
+        fat < 30.0 -> "标准"
+        fat < 35.0 -> "偏高"
+        else -> "肥胖"
+    }
+}

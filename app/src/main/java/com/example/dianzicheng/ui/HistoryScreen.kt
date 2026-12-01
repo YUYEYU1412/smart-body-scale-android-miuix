@@ -1,0 +1,1577 @@
+package com.example.dianzicheng.ui
+
+import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.ArrowBackIos
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Scale
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.dianzicheng.domain.BodyMeasurement
+import com.example.dianzicheng.domain.FamilyMember
+import com.example.dianzicheng.domain.Sex
+import com.example.dianzicheng.ui.components.HyperCard
+import com.example.dianzicheng.ui.components.HyperEmptyState
+import com.example.dianzicheng.ui.components.HyperHeroEmptyState
+import com.example.dianzicheng.ui.components.HyperIconButton
+import com.example.dianzicheng.ui.components.HyperPageHeader
+import com.example.dianzicheng.ui.components.HyperPageHeroHeader
+import com.example.dianzicheng.ui.components.HyperPill
+import com.example.dianzicheng.ui.components.HyperSectionLabel
+import com.example.dianzicheng.ui.components.HyperSectionTitle
+import com.example.dianzicheng.ui.components.HyperSegmentedControl
+import com.example.dianzicheng.ui.components.HyperStatusBanner
+import com.example.dianzicheng.ui.components.SubPageBackButton
+import com.example.dianzicheng.ui.nav.HeroKeys
+import com.example.dianzicheng.ui.nav.hero
+import com.example.dianzicheng.ui.theme.hyperPalette
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/**
+ * 趋势页面统计计算结果封装
+ */
+data class TrendStatistics(
+    val points: List<Pair<BodyMeasurement, Double>>,
+    val earliest: Pair<BodyMeasurement, Double>?,
+    val latest: Pair<BodyMeasurement, Double>?,
+    val minPoint: Pair<BodyMeasurement, Double>?,
+    val maxPoint: Pair<BodyMeasurement, Double>?,
+    val change: Double,
+    val distinctDays: Int,
+    val average: Double,
+    val dateRangeText: String,
+    val healthTip: String
+)
+
+/**
+ * 计算选定数据集合与指标在当前周期下的趋势统计信息
+ */
+fun calculateTrendStatistics(
+    measurements: List<BodyMeasurement>,
+    metric: HistoryMetric,
+    timeRange: HistoryTimeRange,
+    memberName: String
+): TrendStatistics {
+    val inRange = timeRange.filter(measurements)
+    val points = inRange
+        .mapNotNull { m -> metric.getValue(m)?.let { v -> m to v } }
+        .sortedBy { it.first.measuredAtEpochMs }
+
+    if (points.isEmpty()) {
+        return TrendStatistics(
+            points = emptyList(),
+            earliest = null,
+            latest = null,
+            minPoint = null,
+            maxPoint = null,
+            change = 0.0,
+            distinctDays = 0,
+            average = 0.0,
+            dateRangeText = "--",
+            healthTip = "当前时间段内暂无数据，请坚持上秤测量。"
+        )
+    }
+
+    val earliest = points.first()
+    val latest = points.last()
+    val minPoint = points.minBy { it.second }
+    val maxPoint = points.maxBy { it.second }
+    val change = latest.second - earliest.second
+
+    val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+    val distinctDays = points.map { dayFormat.format(Date(it.first.measuredAtEpochMs)) }.distinct().size
+    val average = points.map { it.second }.average()
+
+    val mmDdFormat = SimpleDateFormat("MM/dd", Locale.getDefault())
+    val now = System.currentTimeMillis()
+    val rangeStartMs = now - timeRange.days * 86400000L
+    val rangeStartStr = mmDdFormat.format(Date(rangeStartMs))
+    val rangeEndStr = mmDdFormat.format(Date(now))
+    val dateRangeText = if (rangeStartStr == rangeEndStr) rangeStartStr else "$rangeStartStr-$rangeEndStr"
+
+    val healthTip = when (metric) {
+        HistoryMetric.WEIGHT -> {
+            when {
+                change < -0.3 -> "较期初减重 ${String.format(Locale.getDefault(), "%.2f", abs(change))} kg，减脂成效显著，继续保持健康饮食与规律运动！"
+                change > 0.3 -> "较期初增加 ${String.format(Locale.getDefault(), "%.2f", change)} kg，建议关注热量摄入与日常代谢。"
+                else -> "体重处于平稳波动区间（波动在 ±0.3 kg 内），代谢稳定，维持良好！"
+            }
+        }
+        HistoryMetric.BMI -> {
+            val bmiVal = latest.second
+            when {
+                bmiVal < 18.5 -> "当前 BMI ${String.format(Locale.getDefault(), "%.1f", bmiVal)}（偏瘦），建议适当增加优质蛋白与能量摄入。"
+                bmiVal in 18.5..23.9 -> "当前 BMI ${String.format(Locale.getDefault(), "%.1f", bmiVal)}（标准），身体状态非常理想！"
+                bmiVal in 24.0..27.9 -> "当前 BMI ${String.format(Locale.getDefault(), "%.1f", bmiVal)}（微胖/超重），建议结合有氧运动合理控制体重。"
+                else -> "当前 BMI ${String.format(Locale.getDefault(), "%.1f", bmiVal)}（偏高），建议科学规划减脂计划并规律作息。"
+            }
+        }
+        HistoryMetric.BODY_FAT -> {
+            val fatVal = latest.second
+            when {
+                change < -0.5 -> "体脂率较期初下降 ${String.format(Locale.getDefault(), "%.1f", abs(change))}%，肌肉线条更加紧致，体态持续向好！"
+                change > 0.5 -> "体脂率有所上升，建议适当提升力量训练与有氧代谢。"
+                else -> "当前体脂率 ${String.format(Locale.getDefault(), "%.1f", fatVal)}%，体成分指标保持相对稳定。"
+            }
+        }
+    }
+
+    return TrendStatistics(
+        points = points,
+        earliest = earliest,
+        latest = latest,
+        minPoint = minPoint,
+        maxPoint = maxPoint,
+        change = change,
+        distinctDays = distinctDays,
+        average = average,
+        dateRangeText = dateRangeText,
+        healthTip = healthTip
+    )
+}
+
+/**
+ * 趋势与历史统计主页面。
+ */
+@Composable
+fun HistoryScreen(
+    viewModel: HistoryViewModel,
+    onNavigateToDetail: (String) -> Unit,
+    onNavigateToRecords: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val history by viewModel.history.collectAsState()
+    val members by viewModel.members.collectAsState()
+    val selectedMemberId by viewModel.selectedMemberId.collectAsState()
+    val selectedTimeRange by viewModel.selectedTimeRange.collectAsState()
+    val selectedMetric by viewModel.selectedMetric.collectAsState()
+    val lastViewedRecordsTime by viewModel.lastViewedRecordsTime.collectAsState()
+
+    var showMemberSheet by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    val currentMember = remember(members, selectedMemberId) {
+        members.firstOrNull { it.id == selectedMemberId }
+    }
+
+    val memberFilteredHistory = remember(history, selectedMemberId, members) {
+        if (selectedMemberId == null || members.size <= 1) {
+            history
+        } else {
+            history.filter { it.memberId == selectedMemberId || it.memberId == null }
+        }
+    }
+
+    val unreadRecordCount = remember(memberFilteredHistory, lastViewedRecordsTime) {
+        memberFilteredHistory.count { it.measuredAtEpochMs > lastViewedRecordsTime }
+    }
+
+    // 未指定成员就是全员视图：名称也说「全部成员」，
+    // 不能因为只有一个成员就显示他的名字，否则会和旁边「通用标准」自相矛盾
+    val currentMemberName = currentMember?.name ?: "全部成员"
+
+    val stats = remember(memberFilteredHistory, selectedMetric, selectedTimeRange, currentMemberName) {
+        calculateTrendStatistics(memberFilteredHistory, selectedMetric, selectedTimeRange, currentMemberName)
+    }
+
+    if (showMemberSheet) {
+        MemberSelectionDialog(
+            members = members,
+            selectedMemberId = selectedMemberId,
+            onSelect = { memberId ->
+                viewModel.selectMember(memberId)
+                showMemberSheet = false
+            },
+            onDismiss = { showMemberSheet = false }
+        )
+    }
+
+    HistoryContent(
+        memberName = currentMemberName,
+        // 全员时没有具体成员，性别未知；不能退回 false（那会显示成「女性标准」）
+        isMale = currentMember?.let { it.sex == Sex.MALE },
+        totalRecordCount = memberFilteredHistory.size,
+        unreadRecordCount = unreadRecordCount,
+        selectedTimeRange = selectedTimeRange,
+        selectedMetric = selectedMetric,
+        stats = stats,
+        onMemberClick = { showMemberSheet = true },
+        onShareClick = {
+            shareTrendReport(
+                context = context,
+                memberName = currentMemberName,
+                stats = stats,
+                metric = selectedMetric,
+                timeRange = selectedTimeRange
+            )
+        },
+        onRecordsClick = {
+            viewModel.markRecordsAsViewed()
+            onNavigateToRecords()
+        },
+        onSelectTimeRange = { viewModel.selectTimeRange(it) },
+        onSelectMetric = { viewModel.selectMetric(it) },
+        modifier = modifier
+    )
+}
+
+@Composable
+fun HistoryContent(
+    memberName: String,
+    isMale: Boolean?,
+    totalRecordCount: Int,
+    unreadRecordCount: Int = 0,
+    selectedTimeRange: HistoryTimeRange,
+    selectedMetric: HistoryMetric,
+    stats: TrendStatistics,
+    onMemberClick: () -> Unit = {},
+    onShareClick: () -> Unit = {},
+    onRecordsClick: () -> Unit = {},
+    onSelectTimeRange: (HistoryTimeRange) -> Unit = {},
+    onSelectMetric: (HistoryMetric) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val palette = hyperPalette
+
+    Column(modifier = modifier.fillMaxSize()) {
+        HyperPageHeader(
+            title = "趋势",
+            subtitle = "$memberName · 共 $totalRecordCount 条记录",
+            modifier = Modifier.statusBarsPadding(),
+            actions = {
+                HyperIconButton(
+                    icon = Icons.Rounded.Share,
+                    contentDescription = "分享趋势",
+                    onClick = onShareClick
+                )
+                Spacer(Modifier.width(8.dp))
+                Box {
+                    HyperIconButton(
+                        icon = Icons.Rounded.ReceiptLong,
+                        contentDescription = "数字记录明细",
+                        // 一镜到底：点进记录明细后，这枚图标飞到新页面头部
+                        modifier = Modifier.hero(HeroKeys.RECORDS),
+                        onClick = onRecordsClick
+                    )
+                    if (unreadRecordCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 2.dp, end = 2.dp)
+                                .height(17.dp)
+                                .width(if (unreadRecordCount > 9) 22.dp else 17.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(palette.accentRed),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (unreadRecordCount > 99) "99+" else "$unreadRecordCount",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 128.dp)
+        ) {
+            // 成员切换
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HyperPill(
+                    text = memberName,
+                    icon = Icons.Rounded.Person,
+                    contentColor = MiuixTheme.colorScheme.primary,
+                    containerColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f),
+                    onClick = onMemberClick
+                )
+                Spacer(Modifier.width(8.dp))
+                HyperPill(
+                    text = when (isMale) {
+                        true -> "男性标准"
+                        false -> "女性标准"
+                        null -> "通用标准"   // 全员视图：样本混合了不同性别，不给具体标准
+                    },
+                    contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                    containerColor = palette.trackBackground
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // 时间范围
+            HyperSegmentedControl(
+                options = HistoryTimeRange.entries,
+                selected = selectedTimeRange,
+                label = { it.label },
+                onSelect = onSelectTimeRange
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            // 指标切换：与上面的时间范围共用同一个分段控件，
+            // 滑块跟着走、文字变色一起动画（之前这里是各画各的静态背景，所以没有动画）
+            HyperSegmentedControl(
+                options = HistoryMetric.entries,
+                selected = selectedMetric,
+                label = { it.label },
+                onSelect = onSelectMetric
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            // 图表卡片
+            HyperCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${selectedMetric.label}走势",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MiuixTheme.colorScheme.onSurfaceContainer
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = stats.dateRangeText,
+                                fontSize = 11.5.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                            )
+                        }
+                        if (stats.points.isNotEmpty()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ExtremeTag("最高", stats.maxPoint?.second, selectedMetric, palette.accentRed)
+                                ExtremeTag("最低", stats.minPoint?.second, selectedMetric, palette.accentGreen)
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    if (stats.points.isEmpty()) {
+                        HyperEmptyState(
+                            title = "暂无${selectedMetric.label}数据",
+                            description = "点击底部「开始称重」，记录第一次测量吧",
+                            icon = Icons.AutoMirrored.Rounded.TrendingUp
+                        )
+                    } else {
+                        TrendChart(
+                            points = stats.points,
+                            metric = selectedMetric,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(228.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // 概览
+            HyperCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    SummaryCell(
+                        title = "记录天数",
+                        value = "${stats.distinctDays}",
+                        unit = "天",
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(38.dp)
+                            .background(MiuixTheme.colorScheme.dividerLine)
+                    )
+                    SummaryCell(
+                        title = "${selectedMetric.label}变化",
+                        value = if (stats.distinctDays == 0) "--" else {
+                            val sign = if (stats.change > 0) "+" else if (stats.change < 0) "-" else ""
+                            "$sign${String.format(Locale.getDefault(), "%.2f", abs(stats.change))}"
+                        },
+                        unit = selectedMetric.unit,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // 洞察
+            HyperCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
+                Column {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        InsightCell("期初", stats.earliest?.second?.let { selectedMetric.format(it) } ?: "--", Modifier.weight(1f))
+                        InsightCell("最新", stats.latest?.second?.let { selectedMetric.format(it) } ?: "--", Modifier.weight(1f))
+                        InsightCell("均值", if (stats.points.isNotEmpty()) selectedMetric.format(stats.average) else "--", Modifier.weight(1f))
+                        InsightCell(
+                            "极差",
+                            if (stats.maxPoint != null && stats.minPoint != null) {
+                                String.format(
+                                    Locale.getDefault(),
+                                    "%.2f%s",
+                                    stats.maxPoint.second - stats.minPoint.second,
+                                    selectedMetric.unit
+                                )
+                            } else "--",
+                            Modifier.weight(1f)
+                        )
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(MiuixTheme.colorScheme.dividerLine)
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = stats.healthTip,
+                        fontSize = 12.5.sp,
+                        lineHeight = 19.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                    )
+
+                    if (totalRecordCount > 0) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.trackBackground)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onRecordsClick
+                                )
+                                .padding(horizontal = 12.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "查看全部记录明细 ($totalRecordCount 条)",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MiuixTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExtremeTag(label: String, value: Double?, metric: HistoryMetric, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = "$label ${value?.let { metric.formatNumberOnly(it) } ?: "--"}",
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+        )
+    }
+}
+
+@Composable
+private fun SummaryCell(title: String, value: String, unit: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = title,
+            fontSize = 12.sp,
+            color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = value,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                color = MiuixTheme.colorScheme.onSurfaceContainer
+            )
+            if (unit.isNotEmpty()) {
+                Text(
+                    text = " $unit",
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                    modifier = Modifier.padding(bottom = 5.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InsightCell(title: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = title,
+            fontSize = 11.sp,
+            color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = value,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MiuixTheme.colorScheme.onSurfaceContainer,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * 平滑趋势曲线。
+ *
+ * 特性：渐变面积填充、峰值/谷值标记、手指拖动或点击查看具体数值，
+ * 入场时曲线自左向右生长。
+ */
+@Composable
+fun TrendChart(
+    points: List<Pair<BodyMeasurement, Double>>,
+    metric: HistoryMetric,
+    modifier: Modifier = Modifier
+) {
+    val palette = hyperPalette
+    val accent = MiuixTheme.colorScheme.primary
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+
+    var selectedIndex by remember(points) { mutableStateOf<Int?>(null) }
+    val progress = remember(points) { Animatable(0f) }
+
+    LaunchedEffect(points) {
+        progress.snapTo(0f)
+        progress.animateTo(1f, animationSpec = tween(650))
+    }
+
+    val values = points.map { it.second }
+    val minValue = values.min()
+    val maxValue = values.max()
+    val span = max(maxValue - minValue, 0.001)
+
+    val labelColor = MiuixTheme.colorScheme.onSurfaceContainerVariant
+    val gridColor = MiuixTheme.colorScheme.dividerLine
+    val dateFormat = remember { SimpleDateFormat("MM/dd", Locale.getDefault()) }
+
+    Canvas(
+        modifier = modifier
+            .pointerInput(points) {
+                detectTapGestures { offset ->
+                    selectedIndex = nearestIndex(offset.x, size.width, points.size)
+                }
+            }
+            .pointerInput(points) {
+                detectDragGestures(
+                    onDragStart = { offset ->
+                        selectedIndex = nearestIndex(offset.x, size.width, points.size)
+                    },
+                    onDrag = { change, _ ->
+                        selectedIndex = nearestIndex(change.position.x, size.width, points.size)
+                        change.consume()
+                    }
+                )
+            }
+    ) {
+        val leftPad = 10.dp.toPx()
+        val rightPad = 14.dp.toPx()
+        val topPad = 26.dp.toPx()
+        val bottomPad = 22.dp.toPx()
+        val chartWidth = size.width - leftPad - rightPad
+        val chartHeight = size.height - topPad - bottomPad
+
+        fun xFor(index: Int): Float = if (points.size == 1) {
+            leftPad + chartWidth / 2f
+        } else {
+            leftPad + chartWidth * index / (points.size - 1f)
+        }
+
+        fun yFor(value: Double): Float {
+            val ratio = ((value - minValue) / span).toFloat()
+            return topPad + chartHeight * (1f - ratio) * 0.92f + chartHeight * 0.04f
+        }
+
+        // 网格
+        for (i in 0..3) {
+            val y = topPad + chartHeight * i / 3f
+            drawLine(
+                color = gridColor,
+                start = Offset(leftPad, y),
+                end = Offset(size.width - rightPad, y),
+                strokeWidth = 1f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 10f))
+            )
+        }
+
+        if (points.isEmpty()) return@Canvas
+
+        val path = Path()
+        val coords = points.indices.map { Offset(xFor(it), yFor(points[it].second)) }
+        val visibleWidth = chartWidth * progress.value
+
+        path.moveTo(coords[0].x, coords[0].y)
+        if (coords.size == 1) {
+            path.lineTo(coords[0].x + 0.01f, coords[0].y)
+        } else {
+            for (i in 0 until coords.size - 1) {
+                val p0 = coords[i]
+                val p1 = coords[i + 1]
+                val midX = (p0.x + p1.x) / 2f
+                path.cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+            }
+        }
+
+        // 面积填充
+        val areaPath = Path().apply {
+            addPath(path)
+            lineTo(coords.last().x, topPad + chartHeight)
+            lineTo(coords.first().x, topPad + chartHeight)
+            close()
+        }
+        drawPath(
+            path = areaPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    accent.copy(alpha = 0.26f),
+                    accent.copy(alpha = 0.02f)
+                ),
+                startY = topPad,
+                endY = topPad + chartHeight
+            )
+        )
+
+        // 曲线（按进度裁剪生长）
+        clipRect(right = leftPad + visibleWidth) {
+            drawPath(
+                path = path,
+                color = accent,
+                style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+
+        // 数据点：每个点都用同一枚「白圈 + 实心蓝点」；
+        // 点数超过 10 个时改为小实心点，只保留首尾与选中点的大圆环，
+        // 否则点会挨成串珠，反而看不清走势。
+        val dense = coords.size > 10
+        coords.forEachIndexed { index, point ->
+            val isAnchor = index == 0 || index == coords.lastIndex || index == selectedIndex
+            if (!dense || isAnchor) {
+                drawCircle(color = Color.White, radius = 4.6.dp.toPx(), center = point)
+                drawCircle(color = accent, radius = 3.4.dp.toPx(), center = point)
+            } else {
+                drawCircle(color = accent, radius = 2.dp.toPx(), center = point)
+            }
+        }
+
+        // 首尾日期
+        val firstDate = dateFormat.format(Date(points.first().first.measuredAtEpochMs))
+        val lastDate = dateFormat.format(Date(points.last().first.measuredAtEpochMs))
+        val dateStyle = TextStyle(fontSize = 10.sp, color = labelColor)
+        drawText(
+            textMeasurer = textMeasurer,
+            text = firstDate,
+            topLeft = Offset(leftPad, size.height - bottomPad + 3.dp.toPx()),
+            style = dateStyle
+        )
+        val lastLayout = textMeasurer.measure(lastDate, dateStyle)
+        drawText(
+            textMeasurer = textMeasurer,
+            text = lastDate,
+            topLeft = Offset(
+                size.width - rightPad - lastLayout.size.width,
+                size.height - bottomPad + 3.dp.toPx()
+            ),
+            style = dateStyle
+        )
+
+        // 选中气泡
+        selectedIndex?.let { index ->
+            val point = coords[index.coerceIn(0, coords.lastIndex)]
+            drawLine(
+                color = accent.copy(alpha = 0.45f),
+                start = Offset(point.x, topPad - 6.dp.toPx()),
+                end = Offset(point.x, topPad + chartHeight),
+                strokeWidth = 1.2.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f))
+            )
+            val label = metric.format(points[index].second)
+            val layout = textMeasurer.measure(
+                label,
+                TextStyle(fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+            )
+            val bubbleWidth = layout.size.width + 16.dp.toPx()
+            val bubbleHeight = layout.size.height + 10.dp.toPx()
+            val bx = (point.x - bubbleWidth / 2f).coerceIn(leftPad, size.width - rightPad - bubbleWidth)
+            val by = (point.y - bubbleHeight - 12.dp.toPx()).coerceAtLeast(0f)
+            drawRoundRect(
+                color = accent,
+                topLeft = Offset(bx, by),
+                size = androidx.compose.ui.geometry.Size(bubbleWidth, bubbleHeight),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(bubbleHeight / 2f)
+            )
+            drawText(
+                textMeasurer = textMeasurer,
+                text = label,
+                topLeft = Offset(bx + 8.dp.toPx(), by + 5.dp.toPx()),
+                style = TextStyle(fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+            )
+        }
+    }
+}
+
+private fun nearestIndex(x: Float, width: Int, count: Int): Int {
+    if (count <= 1) return 0
+    val leftPad = width * 0.03f
+    val usable = width * 0.92f
+    val ratio = ((x - leftPad) / usable).coerceIn(0f, 1f)
+    return (ratio * (count - 1)).roundToInt().coerceIn(0, count - 1)
+}
+
+/** 成员切换弹窗。 */
+@Composable
+fun MemberSelectionDialog(
+    members: List<FamilyMember>,
+    selectedMemberId: String?,
+    onSelect: (String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = hyperPalette
+    OverlayDialog(
+        show = true,
+        title = "切换成员",
+        summary = "只查看该成员的测量趋势与记录",
+        onDismissRequest = onDismiss
+    ) {
+        Column {
+            MemberRow("全部成员", "汇总所有家庭成员的记录", selectedMemberId == null, palette.accentBlue) {
+                onSelect(null)
+            }
+            members.forEach { member ->
+                MemberRow(
+                    title = member.name,
+                    subtitle = "${if (member.sex == Sex.MALE) "男" else "女"} · ${member.heightCm.toInt()}cm",
+                    selected = member.id == selectedMemberId,
+                    accent = if (member.sex == Sex.MALE) palette.accentBlue else palette.accentPurple
+                ) { onSelect(member.id) }
+            }
+            Spacer(Modifier.height(6.dp))
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+            ) {
+                Text("取消", fontSize = 16.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MemberRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) accent.copy(alpha = 0.10f) else Color.Transparent)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Rounded.Person, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MiuixTheme.colorScheme.onSurfaceContainer
+            )
+            Text(
+                text = subtitle,
+                fontSize = 11.5.sp,
+                color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+            )
+        }
+        if (selected) {
+            Text(
+                text = "已选",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = accent
+            )
+        }
+    }
+}
+
+/** 分享趋势文本报告。 */
+fun shareTrendReport(
+    context: android.content.Context,
+    memberName: String,
+    stats: TrendStatistics,
+    metric: HistoryMetric,
+    timeRange: HistoryTimeRange
+) {
+    val body = buildString {
+        appendLine("【体重秤 · $memberName 的${metric.label}趋势】")
+        appendLine("周期：${timeRange.label}（${stats.dateRangeText}）")
+        appendLine("记录天数：${stats.distinctDays} 天")
+        appendLine("期初：${stats.earliest?.second?.let { metric.format(it) } ?: "--"}")
+        appendLine("最新：${stats.latest?.second?.let { metric.format(it) } ?: "--"}")
+        appendLine("均值：${metric.format(stats.average)}")
+        appendLine("最高：${stats.maxPoint?.second?.let { metric.format(it) } ?: "--"}")
+        appendLine("最低：${stats.minPoint?.second?.let { metric.format(it) } ?: "--"}")
+        appendLine()
+        append(stats.healthTip)
+    }
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "体重秤趋势报告")
+        putExtra(Intent.EXTRA_TEXT, body)
+    }
+    context.startActivity(Intent.createChooser(intent, "分享趋势报告"))
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 数字记录明细
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+fun HistoryRecordsScreen(
+    viewModel: HistoryViewModel,
+    onNavigateBack: () -> Unit,
+    onNavigateToDetail: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val history by viewModel.history.collectAsState()
+    val members by viewModel.members.collectAsState()
+    val selectedMemberId by viewModel.selectedMemberId.collectAsState()
+
+    LaunchedEffect(history.size, history.firstOrNull()?.measuredAtEpochMs) {
+        viewModel.markRecordsAsViewed()
+    }
+
+    val dateFormat = remember { SimpleDateFormat("MM月dd日 HH:mm", Locale.getDefault()) }
+    var measurementToDelete by remember { mutableStateOf<BodyMeasurement?>(null) }
+    var rebindTargetMeasurement by remember { mutableStateOf<BodyMeasurement?>(null) }
+
+    val filteredHistory = remember(history, selectedMemberId, members) {
+        if (selectedMemberId == null || members.size <= 1) {
+            history
+        } else {
+            history.filter { it.memberId == selectedMemberId || it.memberId == null }
+        }
+    }
+
+    rebindTargetMeasurement?.let { target ->
+        RebindMemberDialog(
+            measurement = target,
+            members = members,
+            onSelectMember = { member ->
+                viewModel.rebindMeasurement(target, member)
+                rebindTargetMeasurement = null
+            },
+            onDismiss = { rebindTargetMeasurement = null }
+        )
+    }
+
+    measurementToDelete?.let { target ->
+        OverlayDialog(
+            show = true,
+            title = "确认删除",
+            summary = "确定要删除 ${dateFormat.format(Date(target.measuredAtEpochMs))} 的 " +
+                "${String.format(Locale.getDefault(), "%.2f", target.weightKg)} kg 记录吗？此操作无法撤销。",
+            onDismissRequest = { measurementToDelete = null }
+        ) {
+            Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+                Button(
+                    onClick = { measurementToDelete = null },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                ) {
+                    Text("取消", fontSize = 16.sp)
+                }
+                Button(
+                    onClick = {
+                        viewModel.deleteMeasurement(target)
+                        measurementToDelete = null
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        color = hyperPalette.accentRed,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("删除", fontSize = 16.sp)
+                }
+            }
+        }
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        val latest = filteredHistory.firstOrNull()
+        val filterLabel = if (selectedMemberId == null || members.size <= 1) {
+            "全部记录"
+        } else {
+            members.firstOrNull { it.id == selectedMemberId }?.let { "成员 ${it.name}" } ?: "全部记录"
+        }
+        var listVisible by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            // 首帧之后再放行，让列表有一次「淡入 + 上浮」，与配对页设备列表出现的节奏一致
+            listVisible = true
+        }
+
+        // 顶部：与「绑定体脂秤」同一个骨架组件（42dp 图标块 + 26sp 标题 + 右上返回）
+        HyperPageHeroHeader(
+            icon = Icons.Rounded.ReceiptLong,
+            title = "数字记录明细",
+            // 副标题给「范围」，实时状态交给下面的状态条，避免两处都说「最近一次」
+            subtitle = if (latest == null) "还没有测量记录"
+            else "共 ${filteredHistory.size} 条记录 · $filterLabel",
+            heroKey = HeroKeys.RECORDS,
+            onBack = onNavigateBack
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp)
+        ) {
+            // 状态条：与配对页「已发现附近设备」同一组件，呼吸点持续跳动
+            HyperStatusBanner(
+                text = latest?.let {
+                    "最近一次 ${String.format(Locale.getDefault(), "%.2f", it.weightKg)} kg · 共 ${filteredHistory.size} 条记录"
+                } ?: "还没有记录 · 完成一次称重就会出现在这里",
+                tint = if (latest == null) MiuixTheme.colorScheme.onSurfaceContainerVariant
+                else MiuixTheme.colorScheme.primary,
+                animateDot = latest != null
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            if (members.size > 1) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        HyperPill(
+                            text = "全部 ${history.size}",
+                            contentColor = if (selectedMemberId == null) MiuixTheme.colorScheme.primary
+                            else MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                            containerColor = if (selectedMemberId == null)
+                                MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
+                            else hyperPalette.trackBackground,
+                            onClick = { viewModel.selectMember(null) }
+                        )
+                    }
+                    items(members, key = { it.id }) { member ->
+                        val count = history.count { it.memberId == member.id }
+                        val selected = selectedMemberId == member.id
+                        HyperPill(
+                            text = "${member.name} $count",
+                            contentColor = if (selected) MiuixTheme.colorScheme.primary
+                            else MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                            containerColor = if (selected)
+                                MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
+                            else hyperPalette.trackBackground,
+                            onClick = { viewModel.selectMember(member.id) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+
+            HyperSectionLabel("$filterLabel（${filteredHistory.size}）")
+
+            Spacer(Modifier.height(6.dp))
+
+            if (filteredHistory.isEmpty()) {
+                HyperHeroEmptyState(
+                    icon = Icons.Rounded.ReceiptLong,
+                    title = "还没有测量记录",
+                    description = "双脚站上秤面完成一次称重，记录会立刻出现在这里"
+                )
+            } else {
+                AnimatedVisibility(
+                    visible = listVisible,
+                    enter = fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 16 },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 32.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(filteredHistory, key = { it.id }) { measurement ->
+                            Column(modifier = Modifier.animateItem()) {
+                                MeasurementCard(
+                                    measurement = measurement,
+                                    dateStr = dateFormat.format(Date(measurement.measuredAtEpochMs)),
+                                    onDelete = { measurementToDelete = measurement },
+                                    onNavigateToDetail = onNavigateToDetail,
+                                    onRebindClick = { rebindTargetMeasurement = measurement }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 子页面头部：返回按钮 + 标题。 */
+@Composable
+fun SubPageHeader(
+    title: String,
+    subtitle: String? = null,
+    onBack: () -> Unit,
+    actions: @Composable () -> Unit = {}
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = 20.dp, end = 10.dp, top = 8.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = MiuixTheme.colorScheme.onBackground
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    fontSize = 11.5.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                )
+            }
+        }
+        actions()
+        Spacer(Modifier.width(4.dp))
+        // 返回统一在右上角
+        SubPageBackButton(onClick = onBack)
+    }
+}
+
+@Composable
+fun MeasurementCard(
+    measurement: BodyMeasurement,
+    dateStr: String,
+    onDelete: () -> Unit,
+    onNavigateToDetail: (String) -> Unit,
+    onRebindClick: (() -> Unit)? = null
+) {
+    val palette = hyperPalette
+    val hasBia = measurement.impedanceOhm > 0.0 && measurement.bodyFatPct > 0.0
+    val memberName = measurement.memberNameSnapshot
+
+    // 卡片结构与「绑定体脂秤」页的设备卡同构：
+    // 42dp 图标块 + 主副标题 + 右上操作 + 底部整宽按钮，卡片本身不再响应点击
+    HyperCard(
+        modifier = Modifier.fillMaxWidth(),
+        // 整卡也可点：按钮是主入口，但手指落在卡片空白处时同样应该进详情
+        onClick = { onNavigateToDetail(measurement.id) }
+    ) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Scale,
+                        contentDescription = null,
+                        tint = MiuixTheme.colorScheme.primary,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = dateStr,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurfaceContainer
+                    )
+                    Text(
+                        text = if (hasBia) "体成分已解析 · 阻抗 ${measurement.impedanceOhm.toInt()}Ω"
+                        else "仅体重数据",
+                        fontSize = 11.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                HyperIconButton(
+                    icon = Icons.Rounded.Delete,
+                    contentDescription = "删除",
+                    size = 36.dp,
+                    iconSize = 18.dp,
+                    background = Color.Transparent,
+                    onClick = onDelete
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = String.format(Locale.getDefault(), "%.2f", measurement.weightKg),
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MiuixTheme.colorScheme.onSurfaceContainer
+                )
+                Text(
+                    text = " kg",
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+                Spacer(Modifier.weight(1f))
+                HyperPill(
+                    text = memberName ?: "未匹配",
+                    icon = if (memberName != null) Icons.Rounded.Person else Icons.Rounded.PersonAdd,
+                    contentColor = if (memberName != null) MiuixTheme.colorScheme.primary else palette.accentOrange,
+                    containerColor = if (memberName != null) MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
+                    else palette.accentOrange.copy(alpha = 0.12f),
+                    fontSize = 11f,
+                    onClick = onRebindClick
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MiniMetric(
+                    "体脂",
+                    if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.bodyFatPct) else "--",
+                    Modifier.weight(1f)
+                )
+                MiniMetric(
+                    "BMI",
+                    if (measurement.bmi > 0.0) String.format(Locale.getDefault(), "%.1f", measurement.bmi) else "--",
+                    Modifier.weight(1f)
+                )
+                MiniMetric(
+                    "肌肉",
+                    if (hasBia) String.format(Locale.getDefault(), "%.1fkg", measurement.muscleKg) else "--",
+                    Modifier.weight(1f)
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // 与配对卡「立即绑定」同尺寸的整宽按钮，次要色避免整屏蓝色按钮
+            Button(
+                onClick = { onNavigateToDetail(measurement.id) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp),
+                colors = ButtonDefaults.buttonColors(
+                    color = MiuixTheme.colorScheme.secondaryVariant,
+                    contentColor = MiuixTheme.colorScheme.onSecondaryVariant
+                )
+            ) {
+                Text("查看详情", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(hyperPalette.trackBackground)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.5.sp,
+            color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+        )
+        Text(
+            text = value,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MiuixTheme.colorScheme.onSurfaceContainer
+        )
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 单次测量详情
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+fun MeasurementDetailScreen(
+    measurementId: String,
+    viewModel: HistoryViewModel,
+    onNavigateBack: () -> Unit
+) {
+    val history by viewModel.history.collectAsState()
+    val members by viewModel.members.collectAsState()
+    val measurement = history.find { it.id == measurementId }
+    var showRebindDialog by remember { mutableStateOf(false) }
+    val palette = hyperPalette
+    val dateFormat = remember { SimpleDateFormat("yyyy年MM月dd日 HH:mm:ss", Locale.getDefault()) }
+
+    if (showRebindDialog && measurement != null) {
+        RebindMemberDialog(
+            measurement = measurement,
+            members = members,
+            onSelectMember = { member ->
+                viewModel.rebindMeasurement(measurement, member)
+                showRebindDialog = false
+            },
+            onDismiss = { showRebindDialog = false }
+        )
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // 与其他子页面同一套骨架：图标块 + 26sp 标题 + 右上返回
+        HyperPageHeroHeader(
+            icon = Icons.Rounded.Scale,
+            title = "测量详情",
+            subtitle = measurement?.let { dateFormat.format(Date(it.measuredAtEpochMs)) }
+                ?: "记录不存在",
+            onBack = onNavigateBack
+        )
+
+        if (measurement == null) {
+            HyperEmptyState(
+                title = "未找到该测量记录",
+                description = "记录可能已被删除",
+                icon = Icons.Rounded.ReceiptLong,
+                modifier = Modifier.fillMaxWidth()
+            )
+            return@Column
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            HyperCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
+                // 数值、单位、成员胶囊排在同一条基线上：
+                // 单位紧跟在数字右侧，成员靠右对齐，卡片左边缘就是排版的起点，比居中对齐更规整
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Text(
+                        text = String.format(Locale.getDefault(), "%.2f", measurement.weightKg),
+                        fontSize = 58.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MiuixTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "kg",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                        modifier = Modifier.padding(start = 6.dp, bottom = 10.dp)
+                    )
+                    Spacer(Modifier.weight(1f))
+                    HyperPill(
+                        text = measurement.memberNameSnapshot ?: "未匹配",
+                        icon = Icons.Rounded.Person,
+                        contentColor = MiuixTheme.colorScheme.primary,
+                        containerColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f),
+                        onClick = { showRebindDialog = true },
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            val hasBia = measurement.impedanceOhm > 0.0 && measurement.bodyFatPct > 0.0
+            HyperCard(modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    Text(
+                        text = "身体数据分析",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MiuixTheme.colorScheme.onSurfaceContainer
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                        DetailCell("BMI", if (measurement.bmi > 0.0) String.format(Locale.getDefault(), "%.1f", measurement.bmi) else "--", Modifier.weight(1f))
+                        DetailCell("体脂率", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.bodyFatPct) else "--", Modifier.weight(1f))
+                        DetailCell("水分", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.waterPct) else "--", Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                        DetailCell("肌肉量", if (hasBia) String.format(Locale.getDefault(), "%.1fkg", measurement.muscleKg) else "--", Modifier.weight(1f))
+                        DetailCell("蛋白质", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.proteinPct) else "--", Modifier.weight(1f))
+                        DetailCell("骨量", if (hasBia) String.format(Locale.getDefault(), "%.1fkg", measurement.boneMassKg) else "--", Modifier.weight(1f))
+                    }
+
+                    if (measurement.ageUsed > 0 || measurement.algorithmId.isNotEmpty() ||
+                        measurement.impedanceOhm > 0.0
+                    ) {
+                        Spacer(Modifier.height(14.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(MiuixTheme.colorScheme.dividerLine)
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        val algoName = com.example.dianzicheng.domain.BodyAlgorithmType.entries
+                            .firstOrNull { it.id == measurement.algorithmId }?.displayName ?: "未记录"
+                        // 阻抗是原始传感读数，和「计算依据」同属元信息，放这里比单独占一格更紧凑
+                        val impedanceText = if (measurement.impedanceOhm > 0.0) {
+                            " · 阻抗 ${measurement.impedanceOhm.toInt()}Ω"
+                        } else {
+                            ""
+                        }
+                        Text(
+                            text = "计算依据：${measurement.ageUsed}岁 · ${measurement.heightCmUsed.toInt()}cm · $algoName$impedanceText",
+                            fontSize = 11.5.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                        )
+                    }
+                    if (measurement.recalcCount > 0) {
+                        Text(
+                            text = "已重算 ${measurement.recalcCount} 次，最近：${dateFormat.format(Date(measurement.lastRecalcAtEpochMs))}",
+                            fontSize = 11.5.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            if (!hasBia) {
+                Spacer(Modifier.height(12.dp))
+                HyperPill(
+                    text = "本次未测得阻抗，体成分为智能估算值",
+                    contentColor = palette.accentOrange,
+                    containerColor = palette.accentOrange.copy(alpha = 0.12f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailCell(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(hyperPalette.trackBackground)
+            .padding(vertical = 12.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.5.sp,
+            color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = value,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = MiuixTheme.colorScheme.onSurfaceContainer,
+            maxLines = 1
+        )
+    }
+}
+
+/** 重新匹配归属成员。 */
+@Composable
+fun RebindMemberDialog(
+    measurement: BodyMeasurement,
+    members: List<FamilyMember>,
+    onSelectMember: (FamilyMember) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = hyperPalette
+    OverlayDialog(
+        show = true,
+        title = "重新匹配归属成员",
+        summary = "将 ${String.format(Locale.getDefault(), "%.2f", measurement.weightKg)} kg 的记录归属给指定成员，" +
+            "系统会按其身高年龄重算全部体成分指标。",
+        onDismissRequest = onDismiss
+    ) {
+        Column {
+            if (members.isEmpty()) {
+                Text(
+                    text = "暂无可匹配的家庭成员",
+                    fontSize = 12.5.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+            }
+            members.forEach { member ->
+                val isCurrent = measurement.memberId == member.id
+                MemberRow(
+                    title = member.name,
+                    subtitle = "${if (member.sex == Sex.MALE) "男" else "女"} · ${member.heightCm.toInt()}cm" +
+                        if (isCurrent) " · 当前归属" else "",
+                    selected = isCurrent,
+                    accent = if (member.sex == Sex.MALE) palette.accentBlue else palette.accentPurple
+                ) { onSelectMember(member) }
+            }
+            Spacer(Modifier.height(6.dp))
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+            ) {
+                Text("取消", fontSize = 16.sp)
+            }
+        }
+    }
+}
