@@ -1,9 +1,6 @@
-# 智能体脂秤 · Miuix 澎湃 OS 4 重构版
+# 智能体脂秤 · Miuix 重构版 2.0.0
 
-基于 [maoziban/smart-body-scale-android](https://github.com/maoziban/smart-body-scale-android) 的完整 UI 重构版本：
-**全站界面由 Material Design 3 迁移至 [compose-miuix-ui](https://github.com/compose-miuix-ui/miuix)，并按澎湃 OS 4 的视觉语言重做交互与布局**，蓝牙、BIA 算法、数据库、同步等业务能力保持原样。
-
-> 支持蚂蚁阿福、斐讯 S7、小米、香山等体脂秤；所有测量数据仅保存在本机。
+基于 [maoziban/smart-body-scale-android](https://github.com/maoziban/smart-body-scale-android) 的 UI 重构：Material 3 → [Miuix](https://github.com/compose-miuix-ui/miuix)，按澎湃 OS 4 视觉语言重做。蓝牙、BIA 算法、数据库与同步逻辑保持原样，测量数据仅存本机。
 
 ---
 
