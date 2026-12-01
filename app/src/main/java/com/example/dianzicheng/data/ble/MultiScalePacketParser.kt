@@ -513,14 +513,27 @@ object MultiScalePacketParser {
     // -------------------------------------------------------------------------
 
     private fun parseAfu(data: ByteArray): ParsedScaleData? {
+        // 【关键修复】优先解析「阻抗/ADC 数据包」（opcode byte[18]=0xD6）：
+        // 这是沃莱/蚂蚁阿福秤唯一携带真实双频阻抗的帧。
+        // 普通实时/锁定帧（opcode=0xD5）中 offset+8/9 的 0x05 0x40 是固定占位常量（=1344Ω），并非真实阻抗。
+        val impPacket = AFUPacketParser.parseImpedancePacket(data)
+        if (impPacket != null && impPacket.weightKg > 0.0) {
+            return ParsedScaleData(
+                weightKg = impPacket.weightKg,
+                isStable = true,
+                impedanceOhm = impPacket.impedanceOhm,
+                protocolName = "AFU(阻抗包)"
+            )
+        }
+
         val weightData = AFUPacketParser.parseWeight(data) ?: return null
-        // 仅当示数已稳定锁定（weightData.isStable）且体重 >= 3.0kg 时，阻抗才具备生理意义且允许读取；
-        // 动态测量中严禁读取阻抗；下秤发送 0.00kg 时正常上报体重，但阻抗必须置 null
-        val impedance = if (weightData.isStable && weightData.weightKg >= 3.0) AFUPacketParser.parseImpedance(data) else null
+        // 【关键修复】D5 体重帧（opcode=0xD5）中 offset+8/9 是固定占位常量 0x05 0x40（=1344Ω），
+        // 并非真实阻抗。真实阻抗只来自 D6 阻抗帧（上面已优先解析）。
+        // 因此这里 D5 帧的阻抗一律置 null，绝不调用旧 parseImpedance 产出 1344Ω 假值污染阻抗流。
         return ParsedScaleData(
             weightKg = weightData.weightKg,
             isStable = weightData.isStable && weightData.weightKg >= 3.0,
-            impedanceOhm = impedance,
+            impedanceOhm = null,
             protocolName = "AFU"
         )
     }
@@ -797,11 +810,19 @@ object MultiScalePacketParser {
     private fun parseXiaomiBodyCompositionServiceData(data: ByteArray): ParsedScaleData? {
         if (data.size < 12) return null
 
-        val flags = (data[0].toInt() and 0xFF) or ((data[1].toInt() and 0xFF) shl 8)
-        val isLbs = (flags and 0x01) != 0
-        val isCatty = (flags and 0x10) != 0
-        val isStable = (flags and (1 shl 5)) != 0 || (flags and (1 shl 1)) != 0
-        val hasImpedance = (flags and (1 shl 7)) != 0
+        // 【协议修正】小米体脂秤 2 的两个控制字节含义（依据 pub.dev smartscale_reader 库、
+        // OpenMQTTGateway XMTZC05HM 逆向等多源确认）：
+        //   byte0 bit0 = lbs、bit1 = kg（其余位实测不用于状态）
+        //   byte1 bit1 = 阻抗已测出、bit5 = 读数稳定、bit6 = 斤(catty)、bit7 = 负载已移除(离秤)
+        // 旧实现把稳定/阻抗/斤都从 byte0 读（flags 低 8 位），导致这些标志永远读不对——
+        // 阻抗标志错位会让体脂算不出、稳定标志错位会误判锁定、斤标志错位会导致单位换算错误。
+        val ctrl0 = data[0].toInt() and 0xFF
+        val ctrl1 = data[1].toInt() and 0xFF
+        val isLbs = (ctrl0 and 0x01) != 0
+        val isCatty = (ctrl1 and (1 shl 6)) != 0
+        val isStable = (ctrl1 and (1 shl 5)) != 0
+        val hasImpedance = (ctrl1 and (1 shl 1)) != 0
+        val isRemoved = (ctrl1 and (1 shl 7)) != 0
 
         // 阻抗位于 Byte 9~10 (13 字节包含秒数时) 或 Byte 8~9 (12 字节变体)
         val impOffset = if (data.size >= 13) 9 else 8
@@ -811,7 +832,8 @@ object MultiScalePacketParser {
         // 体重位于尾部最后 2 字节（data.size - 2）
         val wOffset = data.size - 2
         val rawWeight = (data[wOffset].toInt() and 0xFF) or ((data[wOffset + 1].toInt() and 0xFF) shl 8)
-        if (rawWeight == 0) {
+        // 离秤（负载已移除）或体重为 0：归零
+        if (rawWeight == 0 || isRemoved) {
             return ParsedScaleData(
                 weightKg = 0.0,
                 isStable = false,

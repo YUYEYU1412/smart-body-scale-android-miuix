@@ -30,6 +30,8 @@ data class ScaleUiState(
     val liveWeightKg: Double = 0.0,
     val impedanceOhm: Double = 0.0,
     val isStable: Boolean = false,
+    /** 体重是否已真正稳定保持（不再爬升/抖动），用于区分「体重测量中」与「体脂测量中」。 */
+    val weightStable: Boolean = false,
     val currentMeasurement: BodyMeasurement? = null,
     val selectedMember: FamilyMember? = null,
     val availableMembers: List<FamilyMember> = emptyList(),

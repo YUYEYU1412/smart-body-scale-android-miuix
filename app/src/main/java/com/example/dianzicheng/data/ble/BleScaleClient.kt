@@ -121,6 +121,32 @@ class BleScaleClient(private val context: Context) {
     var lastPairedMac: String? = null
 
     /**
+     * AFU/沃莱体脂秤触发「体成分测量」所需的用户参数。
+     * 依据社区逆向（WeighTrace / AFUPacket.swift 的 profileCommand）：
+     * 指令为 20 字节：AC 27 [timestamp 4B] [quarters] 00 01 [height] 00 00 [age] [sex] 00 00 03 00 D0 [checksum]
+     *   - 性别：1=男，2=女
+     *   - 年龄：整数岁数
+     *   - 身高：整数厘米
+     * 默认值：男 / 30 岁 / 170cm；由 ViewModel 在成员确定后调用 [updateUserProfile] 覆盖。
+     */
+    private var userSex: Int = 1
+    private var userAge: Int = 30
+    private var userHeightCm: Int = 170
+
+    /**
+     * 更新 AFU 秤触发体成分测量所需的用户参数。
+     *
+     * @param isMale true 表示男性，false 表示女性
+     * @param age 年龄（岁），自动裁剪到 1..120
+     * @param heightCm 身高（厘米），自动裁剪到 50..250
+     */
+    fun updateUserProfile(isMale: Boolean, age: Int, heightCm: Int) {
+        userSex = if (isMale) 1 else 2
+        userAge = age.coerceIn(1, 120)
+        userHeightCm = heightCm.coerceIn(50, 250)
+    }
+
+    /**
      * 是否处于显式手动配对模式。
      * 处于配对模式时，扫描器绝不自动连接任何设备，仅将符合特征的设备收集至 [discoveredScales] 供用户手动选择。
      */
@@ -863,24 +889,23 @@ class BleScaleClient(private val context: Context) {
     private var pendingSubscribeIndex = 0
 
     /**
-     * 向所有具有可写属性的特征发送 AFU 协议握手包。
+     * 向 AFU 体脂秤发送「用户参数指令」（profileCommand），激活体成分/阻抗测量。
      *
-     * 握手数据包格式（10 字节）：
-     *   FD 37 00 00 00 00 00 00 00 37
-     * 发送握手是 AFU 体脂秤开始推送体重 + 阻抗数据的必要前提。
+     * 【协议修正】依据社区逆向（WeighTrace / xuan-lprk，验证 AFU-WL-TZ-A1）：
+     * 连接后只需发送一条 20 字节 profileCommand，秤即会同时推送体重（D5 帧）与双频阻抗（D6 帧）。
+     * 指令格式：AC 27 [timestamp 4B 大端] [quarters] 00 01 [height] 00 00 [age] [sex] 00 00 03 00 D0 [checksum]
+     *   - sex：1=男、2=女；checksum = sum(bytes[2..18]) 低 8 位。
      *
-     * 兼容处理：
-     * - Android 13+（TIRAMISU）：使用新 API [BluetoothGatt.writeCharacteristic]。
-     * - 旧版本：使用已废弃的 [BluetoothGattCharacteristic.value] + [BluetoothGatt.writeCharacteristic]。
+     * 注意：不要发送旧的 FD 37 握手包——它会让秤进入「仅体重」模式，阻抗字段留占位常量 1344Ω，
+     * 且后续 profileCommand 不再生效，导致体脂率等指标错误（实机已验证）。
      *
      * @param gatt 当前 GATT 连接实例。
      */
     private fun sendHandshake(gatt: BluetoothGatt) {
         for (service in gatt.services) {
             val sUuid = service.uuid.toString().uppercase()
-            // 仅对 AFU 私有服务 (0xFFB0) 发送 AFU 私有协议握手包，
+            // 仅对 AFU 私有服务 (0xFFB0) 发送 AFU 私有协议指令，
             // 严禁向 OKOK、SIG 标准或其它未知厂商特征发送，以防远端 MCU 异常或断连。
-            // 只要设备包含 0xFFB0 服务（AFU 专属服务），无论用户偏好选了自动、AFU 还是薄荷/沃莱，都必须发送握手包激活 MCU！
             val isAfuService = sUuid.contains("FFB0") || sUuid.contains("0000FFB0")
             if (!isAfuService) continue
 
@@ -888,13 +913,10 @@ class BleScaleClient(private val context: Context) {
                 val props = char.properties
                 val cUuid = char.uuid.toString().uppercase()
                 val isAfuWrite = cUuid.contains("FFB1") || cUuid.contains("0000FFB1")
-                // 只向支持 WRITE 或 WRITE_NO_RESPONSE 的 AFU 写入特征发送握手
+                // 只向支持 WRITE 或 WRITE_NO_RESPONSE 的 AFU 写入特征发送
                 if (isAfuWrite && (props and BluetoothGattCharacteristic.PROPERTY_WRITE != 0 ||
                     props and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0)) {
 
-                    val handshakeData = byteArrayOf(0xFD.toByte(), 0x37, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x37)
-                    val handshakeHex = handshakeData.joinToString(" ") { "%02X".format(it) }
-                    AppLogger.i(TAG, "向 ${char.uuid} 发送握手数据包: $handshakeHex")
                     val writeType = if (props and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0 &&
                         props and BluetoothGattCharacteristic.PROPERTY_WRITE == 0) {
                         BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
@@ -902,15 +924,53 @@ class BleScaleClient(private val context: Context) {
                         BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
                     }
                     char.writeType = writeType
-                    // 根据 Android API 版本选择写入方式
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                        gatt.writeCharacteristic(char, handshakeData, writeType)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        char.value = handshakeData
-                        @Suppress("DEPRECATION")
-                        gatt.writeCharacteristic(char)
-                    }
+
+                    // 延迟 150ms 确保订阅的描述符写入事务完全结束，再写入用户参数指令
+                    handler.postDelayed({
+                        try {
+                            val nowSec = (System.currentTimeMillis() / 1000L).toInt()
+                            val tzOffsetSec = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000
+                            val quarters = tzOffsetSec / 900 // 时区偏移（15 分钟为一单位，可为负）
+                            val profileBytes = ByteArray(20)
+                            profileBytes[0] = 0xAC.toByte()
+                            profileBytes[1] = 0x27
+                            // timestamp 4B 大端
+                            profileBytes[2] = ((nowSec shr 24) and 0xFF).toByte()
+                            profileBytes[3] = ((nowSec shr 16) and 0xFF).toByte()
+                            profileBytes[4] = ((nowSec shr 8) and 0xFF).toByte()
+                            profileBytes[5] = (nowSec and 0xFF).toByte()
+                            profileBytes[6] = (quarters and 0xFF).toByte()
+                            profileBytes[7] = 0x00
+                            profileBytes[8] = 0x01
+                            profileBytes[9] = userHeightCm.toByte()
+                            profileBytes[10] = 0x00
+                            profileBytes[11] = 0x00
+                            profileBytes[12] = userAge.toByte()
+                            profileBytes[13] = userSex.toByte()
+                            profileBytes[14] = 0x00
+                            profileBytes[15] = 0x00
+                            profileBytes[16] = 0x03
+                            profileBytes[17] = 0x00
+                            profileBytes[18] = 0xD0.toByte()
+                            // checksum = sum(bytes[2..18]) 低 8 位
+                            var sum = 0
+                            for (i in 2..18) sum += profileBytes[i].toInt() and 0xFF
+                            profileBytes[19] = (sum and 0xFF).toByte()
+
+                            val profileHex = profileBytes.joinToString(" ") { "%02X".format(it) }
+                            AppLogger.i(TAG, "向 ${char.uuid} 发送用户参数指令: $profileHex (性别=${if (userSex == 1) "男" else "女"}, 年龄=$userAge, 身高=${userHeightCm}cm)")
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                gatt.writeCharacteristic(char, profileBytes, writeType)
+                            } else {
+                                @Suppress("DEPRECATION")
+                                char.value = profileBytes
+                                @Suppress("DEPRECATION")
+                                gatt.writeCharacteristic(char)
+                            }
+                        } catch (e: Exception) {
+                            AppLogger.w(TAG, "发送用户参数指令失败: ${e.message}")
+                        }
+                    }, 150L)
                 }
             }
         }

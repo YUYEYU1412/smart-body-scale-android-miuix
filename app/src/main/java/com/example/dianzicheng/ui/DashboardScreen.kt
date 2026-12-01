@@ -180,7 +180,7 @@ fun DashboardContent(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(bottom = if (hasResult) 120.dp else 250.dp)
+            .padding(bottom = if (hasResult) 120.dp else 200.dp)
     ) {
         HyperPageHeader(
             title = "体重秤",
@@ -255,7 +255,9 @@ fun DashboardContent(
                 isStable = uiState.isStable,
                 isMeasuring = uiState.connection == BleScaleClient.ConnectionState.MEASURING ||
                     (uiState.connection == BleScaleClient.ConnectionState.CONNECTED && uiState.liveWeightKg > 0.0),
-                isCompact = uiState.currentMeasurement != null
+                isCompact = uiState.currentMeasurement != null,
+                impedanceOhm = uiState.impedanceOhm,
+                weightStable = uiState.weightStable
             )
 
             AnimatedVisibility(
@@ -293,7 +295,7 @@ fun DashboardContent(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, bottom = 128.dp)
+                .padding(start = 16.dp, end = 16.dp, bottom = 80.dp)
         ) {
             ActionArea(
                 uiState = uiState,
@@ -413,14 +415,16 @@ private fun ConnectionStatusRow(uiState: ScaleUiState) {
 }
 
 /**
- * 中央体重显示：呼吸光晕 + 超大数字。
+ * 中央体重显示：呼吸光晕 + 超大数字 + 三段式测量进度条。
  */
 @Composable
 private fun WeightHero(
     weight: Double,
     isStable: Boolean,
     isMeasuring: Boolean,
-    isCompact: Boolean
+    isCompact: Boolean,
+    impedanceOhm: Double = 0.0,
+    weightStable: Boolean = false
 ) {
     val palette = hyperPalette
     val transition = rememberInfiniteTransition(label = "weightAura")
@@ -495,24 +499,124 @@ private fun WeightHero(
                 )
             }
             Spacer(Modifier.height(2.dp))
+            // 三段式测量阶段：0=体重测量中，1=体脂测量中，2=测量完成
+            val stage = when {
+                // 已有完整保存结果（isCompact 表示 currentMeasurement 已保存）→ 完成。
+                // 注意：不能用 impedanceOhm > 0 判完成，阻抗可能来自上一次残留，导致「一碰秤就完成」。
+                isCompact -> 2
+                // 体重已真正稳定保持（不再爬升），等待阻抗帧 → 体脂测量中
+                weightStable && weight > 0.0 -> 1
+                // 体重测量中或未上秤
+                else -> 0
+            }
             Text(
-                text = when {
-                    isStable -> "测量完成 · 数据已锁定"
-                    isMeasuring -> "正在测量 · 请保持站立"
-                    weight > 0 -> "读数稳定中…"
-                    else -> "请赤脚站上秤面"
+                text = when (stage) {
+                    2 -> "测量完成"
+                    1 -> "身体成分测量中"
+                    else -> if (isMeasuring) "体重测量中" else "请赤脚站上秤面"
                 },
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = if (isStable) palette.accentGreen else MiuixTheme.colorScheme.onSurfaceContainerVariant
+                color = if (stage == 2) palette.accentGreen else MiuixTheme.colorScheme.onSurfaceContainerVariant
             )
-            if (weight <= 0) {
-                Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(10.dp))
+            MeasurementProgressBar(stage = stage)
+        }
+    }
+}
+
+/**
+ * 三段式测量进度条（体重测量 → 体脂测量 → 测量完成），全程跟随测量状态。
+ * Miuix 风格：整体居中、宽度收敛，节点小巧圆润，颜色遵循主题语义色。
+ *
+ * @param stage 当前阶段：0=体重测量，1=体脂测量，2=测量完成。
+ */
+@Composable
+private fun MeasurementProgressBar(stage: Int) {
+    val palette = hyperPalette
+    val primary = MiuixTheme.colorScheme.primary
+    val onSurface = MiuixTheme.colorScheme.onSurfaceContainerVariant
+    val labels = listOf("体重测量", "体脂测量", "测量完成")
+
+    // 进行中节点的呼吸动画
+    val transition = rememberInfiniteTransition(label = "stagePulse")
+    val pulseAlpha by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "stagePulseAlpha"
+    )
+
+    // 整体居中 + 限制最大宽度，避免在宽屏上被拉伸得过宽
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // 节点 + 连接线行（宽度收敛到 200dp）
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 48.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            labels.forEachIndexed { index, _ ->
+                val isDone = index < stage || stage >= labels.size - 1
+                val isActive = index == stage && stage < labels.size - 1
+                // 节点圆点（Miuix 风格：小圆点，进行中略大且带光晕）
+                Box(
+                    modifier = Modifier
+                        .size(if (isActive) 9.dp else 7.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                isActive -> primary.copy(alpha = pulseAlpha)
+                                isDone -> primary
+                                else -> onSurface.copy(alpha = 0.25f)
+                            }
+                        )
+                )
+                // 连接线
+                if (index < labels.size - 1) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(1.5.dp)
+                            .padding(horizontal = 6.dp)
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(
+                                if (index < stage) primary.copy(alpha = 0.85f)
+                                else onSurface.copy(alpha = 0.20f)
+                            )
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        // 标签行（与节点行同宽）
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 40.dp)
+        ) {
+            labels.forEachIndexed { index, label ->
+                val isActive = index == stage && stage < labels.size - 1
+                val isDone = index <= stage
                 Text(
-                    text = "双脚均需接触电极片，才能测得体脂等体成分数据",
-                    fontSize = 11.5.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant.copy(alpha = 0.75f),
-                    textAlign = TextAlign.Center
+                    text = label,
+                    fontSize = 11.sp,
+                    fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
+                    color = when {
+                        isActive -> primary
+                        isDone -> onSurface
+                        else -> onSurface.copy(alpha = 0.45f)
+                    },
+                    modifier = Modifier.weight(1f),
+                    textAlign = if (index == 0) TextAlign.Start
+                    else if (index == labels.size - 1) TextAlign.End
+                    else TextAlign.Center
                 )
             }
         }

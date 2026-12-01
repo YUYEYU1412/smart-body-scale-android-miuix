@@ -437,15 +437,33 @@ class WebDavManager(private val dao: ScaleDao) {
                 val jsonRoot = JSONObject(jsonString)
 
                 val membersArray = jsonRoot.optJSONArray("members") ?: JSONArray()
+
+                // 【同名成员合并】读取本地已有成员，建立「同名 → 本地 id」映射。
+                // 恢复时若导入成员与本地成员同名，则复用本地成员的 id（合并），
+                // 避免云端与本地同名成员被重复创建成两个。
+                val existingMembers = dao.getMembersList()
+                val nameToLocalId = existingMembers
+                    .groupBy { it.name.trim() }
+                    .mapValues { (_, list) -> list.first().id }
+                // 记录「导入 id → 合并后的本地 id」映射，用于后续校正测量记录的 memberId
+                val idRemap = HashMap<String, String>()
+
                 val importedMembers = mutableListOf<MemberEntity>()
                 for (i in 0 until membersArray.length()) {
                     val obj = membersArray.getJSONObject(i)
                     val sexStr = obj.optString("sex", "MALE")
                     val sexEnum = try { Sex.valueOf(sexStr) } catch (e: Exception) { Sex.MALE }
+                    val importedId = obj.optString("id").ifBlank { java.util.UUID.randomUUID().toString() }
+                    val importedName = obj.optString("name").ifBlank { "未命名" }
+
+                    // 同名合并：本地已有同名成员时复用其 id；否则保留导入 id
+                    val mergedId = nameToLocalId[importedName.trim()] ?: importedId
+                    idRemap[importedId] = mergedId
+
                     importedMembers.add(
                         MemberEntity(
-                            id = obj.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-                            name = obj.optString("name").ifBlank { "未命名" },
+                            id = mergedId,
+                            name = importedName,
                             sex = sexEnum,
                             heightCm = obj.optDouble("heightCm", 170.0),
                             birthDateEpochMs = obj.optLong("birthDateEpochMs", 946656000000L),
@@ -458,6 +476,9 @@ class WebDavManager(private val dao: ScaleDao) {
                 val importedMeasurements = mutableListOf<MeasurementEntity>()
                 for (i in 0 until measurementsArray.length()) {
                     val obj = measurementsArray.getJSONObject(i)
+                    // 同名合并后，测量记录的 memberId 需重映射到合并后的本地成员 id
+                    val rawMemberId = if (obj.isNull("memberId")) null else obj.optString("memberId").takeIf { it.isNotBlank() }
+                    val remappedMemberId = rawMemberId?.let { idRemap[it] ?: it }
                     importedMeasurements.add(
                         MeasurementEntity(
                             id = obj.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
@@ -470,7 +491,7 @@ class WebDavManager(private val dao: ScaleDao) {
                             waterPct = obj.optDouble("waterPct", 0.0),
                             proteinPct = obj.optDouble("proteinPct", 0.0),
                             boneMassKg = obj.optDouble("boneMassKg", 0.0),
-                            memberId = if (obj.isNull("memberId")) null else obj.optString("memberId").takeIf { it.isNotBlank() },
+                            memberId = remappedMemberId,
                             memberNameSnapshot = if (obj.isNull("memberNameSnapshot")) null else obj.optString("memberNameSnapshot").takeIf { it.isNotBlank() },
                             ageUsed = obj.optInt("ageUsed", 0),
                             heightCmUsed = obj.optDouble("heightCmUsed", 0.0),

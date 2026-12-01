@@ -9,7 +9,7 @@ class MultiScalePacketParserTest {
 
     @Test
     fun testAfuProtocolNotification() {
-        // 经典的 AFU 协议数据包
+        // 经典的 AFU 协议 D5 体重帧（仅体重，不含真实阻抗）
         val rawData = byteArrayOf(
             0xAC.toByte(), 0x29.toByte(), 0x00.toByte(), 0x69.toByte(), 0x40.toByte(),
             0x82.toByte(), 0x02.toByte(), 0x00.toByte(), 0x05.toByte(), 0x40.toByte(),
@@ -21,8 +21,9 @@ class MultiScalePacketParserTest {
         assertEquals("AFU", result!!.protocolName)
         assertEquals(82.05, result.weightKg, 0.001)
         assertTrue(result.isStable)
-        assertNotNull(result.impedanceOhm)
-        assertEquals(1344.0, result.impedanceOhm!!, 0.1)
+        // 【协议修正】D5 体重帧不携带真实阻抗（offset+8/9 的 0x05 0x40 是占位常量），
+        // 真实阻抗只来自 D6 阻抗帧。因此此处 impedanceOhm 必须为 null。
+        assertNull(result.impedanceOhm)
     }
 
     @Test
@@ -62,12 +63,14 @@ class MultiScalePacketParserTest {
     @Test
     fun testXiaomiBodyCompositionScale2Notification() {
         // 小米体脂秤 2 (13 字节广播 / GATT 数据帧)
-        // Flags (小端序): 0x00A2 (Bit 1: 稳定, Bit 5: 完成, Bit 7: 阻抗有效, 单位 kg)
+        // 控制字节（依据 pub.dev smartscale_reader / OpenMQTTGateway 逆向）：
+        //   byte0 = 0x02（bit1 = kg 单位）
+        //   byte1 = 0x22（bit1 = 阻抗已测出，bit5 = 读数稳定）
         // Date: 2026-09-15 12:00:00 -> 0xEA, 0x07 (2026), 0x09, 0x0F, 0x0C, 0x00, 0x00
         // Impedance: 500 Ω -> 0x01F4 (小端序: 0xF4, 0x01)
         // Weight: 65.0 kg -> 65.0 * 200 = 13000 -> 0x32C8 (小端序: 0xC8, 0x32)
         val xiaomiData = byteArrayOf(
-            0xA2.toByte(), 0x00.toByte(),                                           // Byte 0~1: Flags
+            0x02.toByte(), 0x22.toByte(),                                           // Byte 0~1: 控制字节
             0xEA.toByte(), 0x07.toByte(), 0x09.toByte(), 0x0F.toByte(), 0x0C.toByte(), 0x00.toByte(), 0x1E.toByte(), // Byte 2~8: 2026-09-15 12:00:30 (7B 时间戳)
             0xF4.toByte(), 0x01.toByte(),                                           // Byte 9~10: 阻抗 500 Ω (小端序)
             0xC8.toByte(), 0x32.toByte()                                            // Byte 11~12: 体重 65.0 kg (65 * 200 = 13000, 小端序)
@@ -378,7 +381,7 @@ class MultiScalePacketParserTest {
     @Test
     fun testPreferredModelPrioritizationXiaomi() {
         val xiaomiData = byteArrayOf(
-            0xA2.toByte(), 0x00.toByte(),
+            0x02.toByte(), 0x22.toByte(),   // byte0=kg, byte1=稳定+阻抗
             0xEA.toByte(), 0x07.toByte(), 0x09.toByte(), 0x0F.toByte(), 0x0C.toByte(), 0x00.toByte(), 0x1E.toByte(),
             0xF4.toByte(), 0x01.toByte(),
             0xC8.toByte(), 0x32.toByte()
@@ -675,40 +678,79 @@ class MultiScalePacketParserTest {
 
     @Test
     fun testAfuImpedanceVariesWithByte9AndDoesNotGetStuckAt514() {
-        // 关键回归测试：验证 AFU 阻抗真正提取 Byte 8(高位)与 Byte 9(低位)，
-        // 绝不可将 Byte 7(状态位0x02)与 Byte 8(高位0x02)误拼为恒定 514Ω！
-        // 样本 1：Byte 7=0x02, Byte 8=0x02, Byte 9=0x34 -> 阻抗应为 (2 shl 8) or 0x34 = 564Ω
+        // 【协议修正】真实阻抗来自 D6 阻抗帧（opcode byte[18]=0xD6）的 ADC 字段（bytes[4:5]），
+        // 而非旧实现误读的 D5 体重帧 byte8/9 占位常量。验证不同 ADC 值能被正确解析、不卡死。
+        // D6 帧：byte[2]=count=2，ADC1=bytes[4:5]，ADC2=bytes[6:7]，体重=bytes[9:12] 低 18 位。
+
+        // 样本 1：ADC1=0x0234=564Ω
         val afuMeas1 = byteArrayOf(
-            0xAC.toByte(), 0x29.toByte(), 0x00.toByte(), 0x69.toByte(), 0x40.toByte(),
-            0x82.toByte(), 0x02.toByte(), 0x02.toByte(), 0x02.toByte(), 0x34.toByte()
+            0xAC.toByte(), 0x29.toByte(), 0x02.toByte(), 0x00.toByte(), 0x02.toByte(), 0x34.toByte(),
+            0x00.toByte(), 0x00.toByte(), 0x01.toByte(), 0x80.toByte(),
+            0x69.toByte(), 0x40.toByte(), 0x82.toByte(), 0, 0, 0, 0, 0x29.toByte(), 0xD6.toByte(), 0x00
         )
         val result1 = MultiScalePacketParser.parseNotification(afuMeas1, "0000FFB2-0000-1000-8000-00805F9B34FB")
         assertNotNull(result1)
-        assertEquals(82.05, result1!!.weightKg, 0.001)
-        assertTrue(result1.isStable)
+        assertTrue(result1!!.isStable)
         assertNotNull(result1.impedanceOhm)
         assertEquals(564.0, result1.impedanceOhm!!, 0.1)
         assertNotEquals(514.0, result1.impedanceOhm!!, 0.01)
 
-        // 样本 2：Byte 7=0x02, Byte 8=0x02, Byte 9=0x6A -> 阻抗应为 (2 shl 8) or 0x6A = 618Ω
+        // 样本 2：ADC1=0x026A=618Ω
         val afuMeas2 = byteArrayOf(
-            0xAC.toByte(), 0x29.toByte(), 0x00.toByte(), 0x69.toByte(), 0x40.toByte(),
-            0x82.toByte(), 0x02.toByte(), 0x02.toByte(), 0x02.toByte(), 0x6A.toByte()
+            0xAC.toByte(), 0x29.toByte(), 0x02.toByte(), 0x00.toByte(), 0x02.toByte(), 0x6A.toByte(),
+            0x00.toByte(), 0x00.toByte(), 0x01.toByte(), 0x80.toByte(),
+            0x69.toByte(), 0x40.toByte(), 0x82.toByte(), 0, 0, 0, 0, 0x29.toByte(), 0xD6.toByte(), 0x00
         )
         val result2 = MultiScalePacketParser.parseNotification(afuMeas2, "0000FFB2-0000-1000-8000-00805F9B34FB")
         assertNotNull(result2)
         assertEquals(618.0, result2!!.impedanceOhm!!, 0.1)
         assertNotEquals(result1.impedanceOhm, result2.impedanceOhm)
 
-        // 样本 3：测试状态位 0x03 (体脂测算中) 与 0x04 (体脂完成锁定)，必须保持 isStable=true
+        // 样本 3：ADC1=0x0248=584Ω，验证不同 ADC 都能正确解析
         val afuStatus04 = byteArrayOf(
-            0xAC.toByte(), 0x29.toByte(), 0x00.toByte(), 0x69.toByte(), 0x40.toByte(),
-            0x82.toByte(), 0x04.toByte(), 0x02.toByte(), 0x02.toByte(), 0x48.toByte() // 584Ω
+            0xAC.toByte(), 0x29.toByte(), 0x02.toByte(), 0x00.toByte(), 0x02.toByte(), 0x48.toByte(),
+            0x00.toByte(), 0x00.toByte(), 0x01.toByte(), 0x80.toByte(),
+            0x69.toByte(), 0x40.toByte(), 0x82.toByte(), 0, 0, 0, 0, 0x29.toByte(), 0xD6.toByte(), 0x00
         )
         val result3 = MultiScalePacketParser.parseNotification(afuStatus04, "0000FFB2-0000-1000-8000-00805F9B34FB")
         assertNotNull(result3)
-        assertTrue("状态位 0x04 必须判定为稳定锁定状态", result3!!.isStable)
+        assertTrue(result3!!.isStable)
         assertEquals(584.0, result3.impedanceOhm!!, 0.1)
+    }
+
+    @Test
+    fun testAfuImpedancePacketCarriesRealImpedance() {
+        // 【协议修正】opcode byte[18]=0xD6 的帧是沃莱/蚂蚁阿福秤的「阻抗/ADC 数据包」，
+        // 携带真实体重（bytes[9:12] 低 18 位 /1000）与多路 ADC（从 bytes[4] 起，count=byte[2]）。
+        // 参考真实日志帧：AC 29 02 00 01 C3 01 9A 01 80 69 5A E0 00 00 00 00 29 D6 04
+        //   → count=0x02，ADC1=bytes[4:5]=0x01C3=451Ω，ADC2=bytes[6:7]=0x019A=410Ω
+        //   → 体重 = bytes[9:12]=0x80695AE0，低 18 位 0x15AE0=88800 → 88.80 kg
+        val impFrame = byteArrayOf(
+            0xAC.toByte(), 0x29.toByte(), 0x02.toByte(), 0x00.toByte(), 0x01.toByte(),
+            0xC3.toByte(), 0x01.toByte(), 0x9A.toByte(), 0x01.toByte(), 0x80.toByte(),
+            0x69.toByte(), 0x5A.toByte(), 0xE0.toByte(), 0, 0, 0, 0, 0x29.toByte(), 0xD6.toByte(), 0x04
+        )
+        val result = MultiScalePacketParser.parseNotification(impFrame, "0000FFB2-0000-1000-8000-00805F9B34FB")
+        assertNotNull("D6 阻抗包必须被解析", result)
+        assertTrue("阻抗包必须判定为稳定", result!!.isStable)
+        assertEquals(88.80, result.weightKg, 0.01)
+        // 阻抗取第一路有效 ADC（0x01C3 = 451Ω）
+        assertNotNull(result.impedanceOhm)
+        assertEquals(451.0, result.impedanceOhm!!, 0.1)
+        // 关键：绝不再是旧的占位常量 1344Ω
+        assertNotEquals(1344.0, result.impedanceOhm!!, 0.1)
+    }
+
+    @Test
+    fun testAfuImpedancePacketIgnoresNonD6Opcode() {
+        // opcode byte[18] 非 0xD6 的帧不应被 parseImpedancePacket 解析（如 D5 体重帧）。
+        val weightFrame = byteArrayOf(
+            0xAC.toByte(), 0x29.toByte(), 0x80.toByte(), 0x69.toByte(), 0x5A.toByte(),
+            0xE0.toByte(), 0x02.toByte(), 0x00.toByte(), 0x05.toByte(), 0x40.toByte(),
+            0, 0, 0, 0, 0, 0, 0, 0, 0xD5.toByte(), 0x0C
+        )
+        val imp = com.example.dianzicheng.data.ble.AFUPacketParser.parseImpedancePacket(weightFrame)
+        assertNull("D5 体重帧不应被 parseImpedancePacket 解析", imp)
     }
 }
 

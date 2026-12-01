@@ -340,7 +340,7 @@ fun PairingScreen(
                     Column(
                         modifier = Modifier
                             .navigationBarsPadding()
-                            .padding(bottom = 10.dp)
+                            .padding(bottom = 20.dp)
                     ) {
                         Button(
                             onClick = {
@@ -352,7 +352,7 @@ fun PairingScreen(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 50.dp),
+                                .height(50.dp),
                             colors = ButtonDefaults.buttonColors(
                                 color = MiuixTheme.colorScheme.secondaryVariant,
                                 contentColor = MiuixTheme.colorScheme.onSecondaryVariant
@@ -363,14 +363,22 @@ fun PairingScreen(
                             Text("重新搜索设备", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
                         if (onNavigateBack == null) {
+                            // 按钮间留出统一间距，避免上下两个按钮贴在一起
+                            Spacer(Modifier.height(12.dp))
                             Button(
                                 onClick = onPairingComplete,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    color = MiuixTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                                )
                             ) {
                                 Text(
                                     "暂不绑定，先去主页",
-                                    fontSize = 13.sp,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
                                     color = MiuixTheme.colorScheme.onSurfaceContainerVariant
                                 )
                             }

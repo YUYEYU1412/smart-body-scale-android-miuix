@@ -137,10 +137,80 @@ object AFUPacketParser {
     }
 
     /**
+     * 解析 AFU 协议「阻抗/ADC 数据包」（opcode byte[18] == 0xD6）。
+     *
+     * 依据社区逆向（WeighTrace / AFUPacket.swift）确认的协议结构：
+     *   offset+0  : 0xAC（帧头）
+     *   offset+2  : count（本帧携带的 ADC 路数）
+     *   offset+4  : 起始，每路 ADC 为 2 字节大端，共 count 路
+     *   offset+9~12 : 体重编码（24 位，取低 18 位 /1000 得 kg）
+     *   offset+18 : opcode = 0xD6（阻抗帧）；0xD5 为体重帧、0xD8 为历史帧
+     *   offset+19 : 校验（前 2..18 字节之和的低 8 位）
+     *
+     * 例（真实日志）：AC 29 02 00 01 C3 01 9A 01 80 69 5A E0 00 00 00 00 29 D6 04
+     *   → count=0x02（两路 ADC），ADC1 = bytes[4:5]=0x01C3=451Ω，ADC2 = bytes[6:7]=0x019A=410Ω
+     *   → 体重 = bytes[9:12]=0x695AE0，低 18 位 = 0x15AE0 = 88800 → 88.80 kg
+     *
+     * 关键：D6 帧是唯一携带真实阻抗的帧；D5 体重帧中的 offset+8/9 是固定占位常量（1344Ω）。
+     *
+     * @return 解析成功返回 [ImpedancePacketData]，否则返回 null。
+     */
+    fun parseImpedancePacket(data: ByteArray): ImpedancePacketData? {
+        if (data.isEmpty()) return null
+        val offset = data.indexOfFirst { (it.toInt() and 0xFF) == 0xAC }
+        if (offset < 0 || data.size - offset < 20) return null
+
+        // opcode 必须为 0xD6（阻抗帧），位于 byte[18]
+        val opcode = data[offset + 18].toInt() and 0xFF
+        if (opcode != 0xD6) return null
+
+        // count：本帧 ADC 路数，位于 byte[2]
+        val count = data[offset + 2].toInt() and 0xFF
+        if (count <= 0 || offset + 4 + count * 2 > data.size) return null
+
+        // 解析各路 ADC（2 字节大端）
+        val adcs = ArrayList<Int>(count)
+        for (i in 0 until count) {
+            val hi = data[offset + 4 + i * 2].toInt() and 0xFF
+            val lo = data[offset + 5 + i * 2].toInt() and 0xFF
+            adcs.add((hi shl 8) or lo)
+        }
+
+        // 体重：bytes[9:12]，24 位大端，取低 18 位 /1000 得 kg
+        val encoded = ((data[offset + 9].toInt() and 0xFF) shl 24) or
+            ((data[offset + 10].toInt() and 0xFF) shl 16) or
+            ((data[offset + 11].toInt() and 0xFF) shl 8) or
+            (data[offset + 12].toInt() and 0xFF)
+        val weight = (encoded and 0x0003FFFF) / 1000.0
+
+        // 主阻抗：取各路 ADC 中落在人体合理范围 [100, 1500] 的第一个（优先 ADC1）
+        val impedance = adcs.firstOrNull { it in 100..1500 }?.toDouble()
+
+        return ImpedancePacketData(
+            weightKg = weight,
+            impedanceOhm = impedance,
+            adcs = adcs.map { it.toDouble() }
+        )
+    }
+
+    /**
      * 体重数据数据类，封装单次体重解析结果。
      *
      * @property weightKg  解析得到的体重，单位：千克（kg），精度约 0.001kg。
      * @property isStable  true 表示秤面示数已稳定锁定（协议标志位 0x02），可用于触发后续 BIA 测量。
      */
     data class WeightData(val weightKg: Double, val isStable: Boolean)
+
+    /**
+     * 阻抗/ADC 数据包（opcode=0xD6）解析结果。
+     *
+     * @property weightKg     体重（kg），来自 bytes[9:12] 低 18 位 /1000。
+     * @property impedanceOhm 主阻抗（Ω），取各路 ADC 中第一个落在 [100,1500] 的值；null 表示无有效阻抗。
+     * @property adcs         全部 ADC 原始值（Ω），顺序与秤发送一致。
+     */
+    data class ImpedancePacketData(
+        val weightKg: Double,
+        val impedanceOhm: Double?,
+        val adcs: List<Double>,
+    )
 }

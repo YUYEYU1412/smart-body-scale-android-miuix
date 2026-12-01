@@ -284,30 +284,34 @@ class ZeppLifeSyncManager(
 
             // 构造上传数据包
             val timestampSeconds = timestampMillis / 1000
-            val uploadUrl = "https://api-mifit-cn.huami.com/huami.health.banddataservice.weight.upload"
 
-            val itemJson = JSONObject().apply {
-                put("timestamp", timestampSeconds)
+            // 【接口修正】华米旧的 banddataservice.weight.upload 路径已废弃（HTTP 404 routes not found）。
+            // 参照 SmartScaleConnect（AlexxIT）逆向的当前 Zepp Life 有效接口：
+            //   POST https://api-mifit.zepp.com/users/{userId}/members/-1/weightRecords
+            // 请求体为 JSON 数组（weightRecords），Content-Type: application/json。
+            val summaryJson = JSONObject().apply {
                 put("weight", weightKg)
-                if (impedance > 0) {
-                    put("impedance", impedance)
-                }
+                if (impedance > 0) put("impedance", impedance)
             }
-
-            val dataArray = JSONArray().apply {
-                put(itemJson)
+            val recordJson = JSONObject().apply {
+                put("dataSource", 1)          // WEIGHT
+                put("deviceSource", 102)
+                put("generatedTime", timestampSeconds)
+                put("memberId", "-1")          // 主用户
+                put("userId", userId)
+                put("weightType", 0)           // 新增
+                put("summary", summaryJson)
             }
+            val recordsArray = JSONArray().apply { put(recordJson) }
 
-            val formBody = FormBody.Builder()
-                .add("userid", userId)
-                .add("data", dataArray.toString())
-                .build()
+            val uploadUrl = "https://api-mifit.zepp.com/users/$userId/members/-1/weightRecords"
 
             val request = Request.Builder()
                 .url(uploadUrl)
                 .header("apptoken", appToken)
                 .header("User-Agent", defaultUserAgent)
-                .post(formBody)
+                .header("Content-Type", "application/json")
+                .post(recordsArray.toString().toRequestBody("application/json".toMediaType()))
                 .build()
 
             val resp = client.newCall(request).execute()

@@ -126,6 +126,9 @@ class ScaleViewModel(
      */
     private var stableCommitJob: Job? = null
 
+    /** 体重稳定后「等待阻抗到达」的超时降级任务（穿袜/未踩电极时，超时后仅保存体重）。 */
+    private var waitImpedanceJob: Job? = null
+
     /** 体重不稳定时的延迟清空会话 Job，重新稳定时取消该任务以防误清空 */
     private var clearSessionJob: Job? = null
 
@@ -146,10 +149,18 @@ class ScaleViewModel(
 
         /**
          * 锁定体重值需保持稳定的最短时长（毫秒）。
-         * 锁定值稳定保持达到该时长后，立即提交本次测量（不必等用户下秤），
+         * 锁定值稳定保持达到该时长后，进入「体脂测量」阶段（等待真实阻抗），
          * 避免阿福秤「保持最终体重显示」阶段（约 5~7 秒）拖延记录时间。
          */
         private const val STABLE_HOLD_REQUIRED_MS = 1500L
+
+        /**
+         * 体重稳定后等待真实阻抗（D6 帧）的最长时长（毫秒）。
+         * 超过该时长仍未收到阻抗（穿袜、未踩电极片等），降级为「仅体重」保存。
+         * 实测阿福秤阻抗约在体重稳定后 6~7 秒才到达（官方三段式「体脂测量」阶段），
+         * 故设为 10 秒留足余量，避免「先降级保存、阻抗又到达再覆盖」的闪烁。
+         */
+        private const val WAIT_IMPEDANCE_TIMEOUT_MS = 10000L
     }
 
     init {
@@ -196,6 +207,21 @@ class ScaleViewModel(
                     state.copy(
                         availableMembers = members,
                         selectedMember = updatedSelected
+                    )
+                }
+
+                // 【关键修复】成员确定后，把其性别/年龄/身高同步给 BLE 客户端，
+                // 供 AFU 体脂秤在握手后发送「用户参数指令」触发真实阻抗测量。
+                // 仅当有明确选中成员时才更新；智能匹配模式（selectedMember == null）下
+                // 若仅有一位成员也用它兜底，避免用默认参数导致阻抗测量失效。
+                val memberForProfile = _uiState.value.selectedMember
+                    ?: members.takeIf { it.size == 1 }?.first()
+                if (memberForProfile != null) {
+                    val age = BodyAlgorithm.ageAt(memberForProfile.birthDateEpochMs)
+                    bleClient.updateUserProfile(
+                        isMale = memberForProfile.sex == Sex.MALE,
+                        age = age,
+                        heightCm = memberForProfile.heightCm.toInt()
                     )
                 }
             }
@@ -273,6 +299,8 @@ class ScaleViewModel(
                         AppLogger.i(TAG, "锁定状态下示数校准更新: ${String.format("%.2f", currentLockedWeightKg)}kg -> ${String.format("%.2f", weight)}kg, sessionId=${lastLockedSessionId?.take(8)}")
                         currentLockedWeightKg = weight
                         lastLockedChangeMs = System.currentTimeMillis()
+                        // 体重仍在变化：退回「体重测量」阶段
+                        _uiState.update { it.copy(weightStable = false) }
                         val sessionId = lastLockedSessionId!!
                         activeSessionId = sessionId
                         // 【修复】锁定期校准仅更新内存/展示，不立即写库，待下秤时统一提交最终值
@@ -316,6 +344,9 @@ class ScaleViewModel(
                         System.currentTimeMillis() - lastLockedChangeMs >= STABLE_HOLD_REQUIRED_MS
                     if (sessionId != null && !sessionCommitted && pendingSaveMeasurement == null && currentLockedWeightKg >= 3.0 && heldStableLongEnough) {
                         AppLogger.i(TAG, "下秤，兜底提交本次测量: sessionId=${sessionId.take(8)}")
+                        // 下秤立即保存（只想量体重时无需继续等阻抗超时），取消等阻抗任务
+                        waitImpedanceJob?.cancel()
+                        waitImpedanceJob = null
                         // 提交决策交由 processMeasurement 内部完成（差值 ≥5kg 会挂起等待确认）
                         processMeasurement(sessionId, getSessionTimestamp(), commitToDb = true)
                     } else if (sessionId != null && !sessionCommitted && currentLockedWeightKg >= 3.0 && !heldStableLongEnough) {
@@ -379,6 +410,9 @@ class ScaleViewModel(
                         } else {
                             currentLockedWeightKg = w
                             lastLockedChangeMs = System.currentTimeMillis()
+                            // 新会话锁定：体重测量阶段刚开始，体重尚未稳定保持；
+                            // 同时清空上一次的测量结果，避免「一碰秤就显示测量完成」的残留
+                            _uiState.update { it.copy(weightStable = false, currentMeasurement = null) }
                             AppLogger.i(TAG, "体重锁定稳定: ${String.format("%.2f", w)} kg")
                             val newSessionId = java.util.UUID.randomUUID().toString()
                             activeSessionId = newSessionId
@@ -429,11 +463,15 @@ class ScaleViewModel(
                 val lockStillValid = liveWeight <= 0.0 || liveWeight <= currentLockedWeightKg + SUPERSEDE_THRESHOLD_KG
                 if (imp > 0.0 && sessionId != null && currentLockedWeightKg >= 3.0 && lockStillValid) {
                     AppLogger.i(TAG, "收到阻抗数据: ${imp.toInt()} Ω，更新记录 sessionId=${sessionId.take(8)}")
-                    // 【修复】阻抗到达仅更新内存/展示，不立即写库；待下秤时统一提交最终记录
+                    // 阻抗到达：取消「等阻抗超时」降级任务，并用真实阻抗提交保存（幂等覆盖）。
+                    // 无论之前是否已提交（降级保存过仅体重），都以带阻抗的完整结果覆盖，
+                    // 从而让「体脂测量 → 测量完成」的进度条正确跟随真实阻抗到达时机。
+                    waitImpedanceJob?.cancel()
+                    waitImpedanceJob = null
                     processMeasurement(
                         sessionId = sessionId,
                         timestamp = getSessionTimestamp(),
-                        commitToDb = false,
+                        commitToDb = true,
                         explicitImpedance = imp
                     )
                 }
@@ -660,10 +698,13 @@ class ScaleViewModel(
                     scheduleHealthSync(displayMeasurement)
                 }
 
-                // 更新 UI 状态：显示当前测量结果，并在需要时触发弹窗
+                // 更新 UI 状态：仅在真正保存成功（savedNow）时才写入 currentMeasurement。
+                // currentMeasurement 语义 = 「已保存的完整测量结果」，用于驱动「测量完成」阶段与结果卡片；
+                // 若每次 processMeasurement（含体重测量中 commitToDb=false）都写入，会导致
+                // 一碰秤 currentMeasurement 即非 null，进度条误判为「测量完成」。
                 _uiState.update {
                     it.copy(
-                        currentMeasurement = displayMeasurement,
+                        currentMeasurement = if (savedNow) displayMeasurement else it.currentMeasurement,
                         showNewMemberAlert = if (shouldShowAlert) true else it.showNewMemberAlert
                     )
                 }
@@ -757,11 +798,15 @@ class ScaleViewModel(
     }
 
     /**
-     * 启动/重置「锁定值稳定保持后自动提交」的延迟任务。
+     * 启动/重置「锁定值稳定保持后进入体脂测量阶段」的延迟任务。
      *
      * 每次锁定体重值发生变化时调用本方法，会取消上一次的延迟任务并重新计时。
-     * 当锁定值保持稳定达到 STABLE_HOLD_REQUIRED_MS 后，直接提交本次测量
-     * （不必等用户下秤），从而避免阿福秤「保持最终体重显示」阶段拖延记录时间。
+     * 当锁定值保持稳定达到 STABLE_HOLD_REQUIRED_MS 后，标记体重已稳定（进入「体脂测量」阶段），
+     * 但【不立即保存】——等待真实阻抗（D6 帧）到达后再由阻抗 collect 触发保存，
+     * 从而让「体脂测量 → 测量完成」的进度条正确跟随真实阻抗到达时机。
+     *
+     * 边界处理：若长时间（WAIT_IMPEDANCE_TIMEOUT_MS）仍未收到阻抗（如穿袜、未踩电极），
+     * 则降级为「仅体重」保存，避免记录永久悬空。
      */
     private fun scheduleStableCommit(sessionId: String) {
         stableCommitJob?.cancel()
@@ -774,10 +819,23 @@ class ScaleViewModel(
                 bleClient.isStable.value &&
                 currentLockedWeightKg >= 3.0
             ) {
-                AppLogger.i(TAG, "体重已稳定保持 ${STABLE_HOLD_REQUIRED_MS}ms，自动提交本次测量: sessionId=${sessionId.take(8)}")
-                // 提交决策交由 processMeasurement 内部完成：差值正常直接保存，
-                // 差值 ≥5kg 则挂起等待用户确认（不再提前置 sessionCommitted）。
-                processMeasurement(sessionId, getSessionTimestamp(), commitToDb = true)
+                // 体重已真正稳定保持（不再爬升），进入「体脂测量」阶段
+                _uiState.update { it.copy(weightStable = true) }
+                AppLogger.i(TAG, "体重已稳定保持 ${STABLE_HOLD_REQUIRED_MS}ms，进入体脂测量阶段，等待阻抗: sessionId=${sessionId.take(8)}")
+
+                // 启动「等阻抗超时」降级任务：穿袜/未踩电极时，超时后仍以体重+阻抗0保存
+                waitImpedanceJob?.cancel()
+                waitImpedanceJob = viewModelScope.launch {
+                    delay(WAIT_IMPEDANCE_TIMEOUT_MS)
+                    val stillWaiting = !sessionCommitted &&
+                        activeSessionId == sessionId &&
+                        bleClient.impedance.value <= 0.0 &&
+                        currentLockedWeightKg >= 3.0
+                    if (stillWaiting) {
+                        AppLogger.i(TAG, "等待阻抗超时 (${WAIT_IMPEDANCE_TIMEOUT_MS}ms)，降级为仅体重保存: sessionId=${sessionId.take(8)}")
+                        processMeasurement(sessionId, getSessionTimestamp(), commitToDb = true)
+                    }
+                }
             }
         }
     }
