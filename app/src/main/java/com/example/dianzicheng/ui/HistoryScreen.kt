@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -110,6 +111,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 趋势页面统计计算结果封装
  */
+/** 趋势指标 → 指标详情的参考区间指标。 */
+private fun HistoryMetric.toMetricKey(): com.example.dianzicheng.domain.MetricKey = when (this) {
+    HistoryMetric.WEIGHT -> com.example.dianzicheng.domain.MetricKey.WEIGHT
+    HistoryMetric.BMI -> com.example.dianzicheng.domain.MetricKey.BMI
+    HistoryMetric.BODY_FAT -> com.example.dianzicheng.domain.MetricKey.BODY_FAT
+}
+
 data class TrendStatistics(
     val points: List<Pair<BodyMeasurement, Double>>,
     val earliest: Pair<BodyMeasurement, Double>?,
@@ -363,10 +371,12 @@ fun HistoryContent(
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 128.dp)
         ) {
-            // 成员切换
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // 成员切换（成员名可能很长，限制宽度避免把后面的胶囊顶出屏幕）
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 HyperPill(
                     text = memberName,
+                    // 限制最大宽度，超长名字由 HyperPill 内部 Ellipsis 省略
+                    modifier = Modifier.widthIn(max = 180.dp),
                     icon = Icons.Rounded.Person,
                     contentColor = MiuixTheme.colorScheme.primary,
                     containerColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f),
@@ -519,6 +529,40 @@ fun HistoryContent(
                             .background(MiuixTheme.colorScheme.dividerLine)
                     )
                     Spacer(Modifier.height(12.dp))
+
+                    // 健康参考区间条：显示当前指标所处的标准范围与差距
+                    stats.latest?.let { (latestMeasurement, latestValue) ->
+                        val metricKey = selectedMetric.toMetricKey()
+                        val sex = if (isMale == true) com.example.dianzicheng.domain.Sex.MALE
+                        else com.example.dianzicheng.domain.Sex.FEMALE
+                        val age = latestMeasurement.ageUsed.takeIf { it > 0 } ?: 30
+                        val evaluation = com.example.dianzicheng.domain.MetricCatalog.evaluate(
+                            key = metricKey,
+                            value = latestValue,
+                            sex = sex,
+                            age = age,
+                            weightKg = latestMeasurement.weightKg,
+                            heightCm = latestMeasurement.heightCmUsed.takeIf { it > 0 } ?: 170.0
+                        )
+                        val reference = com.example.dianzicheng.domain.MetricCatalog.referenceFor(
+                            key = metricKey, sex = sex, age = age,
+                            weightKg = latestMeasurement.weightKg,
+                            heightCm = latestMeasurement.heightCmUsed.takeIf { it > 0 } ?: 170.0
+                        )
+                        Text(
+                            text = "健康参考（${evaluation.band.label}）",
+                            fontSize = 12.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                            color = bandToneColor(evaluation.band.tone)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        MetricRangeBarStandalone(
+                            reference = reference,
+                            progress = evaluation.progress
+                        )
+                        Spacer(Modifier.height(12.dp))
+                    }
+
                     Text(
                         text = stats.healthTip,
                         fontSize = 12.5.sp,
@@ -1357,7 +1401,8 @@ private fun MiniMetric(label: String, value: String, modifier: Modifier = Modifi
 fun MeasurementDetailScreen(
     measurementId: String,
     viewModel: HistoryViewModel,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onNavigateToMetric: (String) -> Unit = {}
 ) {
     val history by viewModel.history.collectAsState()
     val members by viewModel.members.collectAsState()
@@ -1396,6 +1441,20 @@ fun MeasurementDetailScreen(
                 modifier = Modifier.fillMaxWidth()
             )
             return@Column
+        }
+
+        // 与首页结果卡共用同一套指标详情参数：详情里的六项指标都可点击跳转。
+        val detailMember = members.firstOrNull { it.id == measurement.memberId }
+        val detailAge = measurement.ageUsed.takeIf { it > 0 } ?: 30
+        val detailHeightCm = measurement.heightCmUsed.takeIf { it > 0 }
+            ?: detailMember?.heightCm ?: 170.0
+        val detailSex = detailMember?.sex ?: Sex.MALE
+        val detailValues = com.example.dianzicheng.domain.MetricKey.entries
+            .associateWith { k -> com.example.dianzicheng.domain.MetricCatalog.valueOf(k, measurement) ?: 0.0 }
+        val onDetailMetricClick: (com.example.dianzicheng.domain.MetricKey) -> Unit = { key ->
+            onNavigateToMetric(
+                buildMetricGuideRoute(key, detailValues, detailSex, detailAge, measurement.weightKg, detailHeightCm)
+            )
         }
 
         Column(
@@ -1454,18 +1513,18 @@ fun MeasurementDetailScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                        DetailCell("BMI", if (measurement.bmi > 0.0) String.format(Locale.getDefault(), "%.1f", measurement.bmi) else "--", Modifier.weight(1f))
-                        DetailCell("体脂率", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.bodyFatPct) else "--", Modifier.weight(1f))
-                        DetailCell("水分", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.waterPct) else "--", Modifier.weight(1f))
+                        DetailCell("BMI", if (measurement.bmi > 0.0) String.format(Locale.getDefault(), "%.1f", measurement.bmi) else "--", Modifier.weight(1f)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.BMI) }
+                        DetailCell("体脂率", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.bodyFatPct) else "--", Modifier.weight(1f)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.BODY_FAT) }
+                        DetailCell("水分", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.waterPct) else "--", Modifier.weight(1f)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.WATER) }
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                        DetailCell("肌肉量", if (hasBia) String.format(Locale.getDefault(), "%.1fkg", measurement.muscleKg) else "--", Modifier.weight(1f))
-                        DetailCell("蛋白质", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.proteinPct) else "--", Modifier.weight(1f))
-                        DetailCell("骨量", if (hasBia) String.format(Locale.getDefault(), "%.1fkg", measurement.boneMassKg) else "--", Modifier.weight(1f))
+                        DetailCell("肌肉量", if (hasBia) String.format(Locale.getDefault(), "%.1fkg", measurement.muscleKg) else "--", Modifier.weight(1f)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.MUSCLE) }
+                        DetailCell("蛋白质", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.proteinPct) else "--", Modifier.weight(1f)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.PROTEIN) }
+                        DetailCell("骨量", if (hasBia) String.format(Locale.getDefault(), "%.1fkg", measurement.boneMassKg) else "--", Modifier.weight(1f)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.BONE) }
                     }
 
                     if (measurement.ageUsed > 0 || measurement.algorithmId.isNotEmpty() ||
@@ -1517,11 +1576,25 @@ fun MeasurementDetailScreen(
 }
 
 @Composable
-private fun DetailCell(label: String, value: String, modifier: Modifier = Modifier) {
+private fun DetailCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(hyperPalette.trackBackground)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClick
+                    )
+                } else Modifier
+            )
             .padding(vertical = 12.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import com.example.dianzicheng.data.ble.BleScaleClient
 import com.example.dianzicheng.domain.BodyMeasurement
 import com.example.dianzicheng.domain.FamilyMember
+import com.example.dianzicheng.domain.MetricKey
 import com.example.dianzicheng.domain.Sex
 import com.example.dianzicheng.ui.components.HyperCard
 import com.example.dianzicheng.ui.components.HyperEmptyState
@@ -96,7 +98,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun DashboardScreen(
     viewModel: ScaleViewModel,
     modifier: Modifier = Modifier,
-    onNavigateToPairing: () -> Unit = {}
+    onNavigateToPairing: () -> Unit = {},
+    onNavigateToMetric: (String) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
@@ -119,6 +122,7 @@ fun DashboardScreen(
         onDismissAlert = { viewModel.dismissAlert() },
         onSelectMember = { viewModel.selectMember(it) },
         onNavigateToPairing = onNavigateToPairing,
+        onNavigateToMetric = onNavigateToMetric,
         onToastConsumed = { viewModel.consumeMeasuredToast() },
         onConfirmSave = { viewModel.confirmPendingSave() },
         onDiscardSave = { viewModel.discardPendingSave() },
@@ -133,6 +137,7 @@ fun DashboardContent(
     onDismissAlert: () -> Unit,
     onSelectMember: (FamilyMember?) -> Unit,
     onNavigateToPairing: () -> Unit = {},
+    onNavigateToMetric: (String) -> Unit = {},
     onToastConsumed: () -> Unit = {},
     onConfirmSave: () -> Unit = {},
     onDiscardSave: () -> Unit = {},
@@ -216,6 +221,8 @@ fun DashboardContent(
                     text = uiState.selectedMember?.let {
                         "${it.name} · ${if (it.sex == Sex.MALE) "男" else "女"} ${it.heightCm.toInt()}cm"
                     } ?: "全员智能匹配",
+                    // 限制最大宽度，避免超长成员名把「切换」按钮顶出屏幕；文字由 HyperPill 内部 Ellipsis 省略
+                    modifier = Modifier.widthIn(max = 180.dp),
                     icon = Icons.Rounded.Person,
                     contentColor = MiuixTheme.colorScheme.primary,
                     containerColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
@@ -257,7 +264,7 @@ fun DashboardContent(
                     (uiState.connection == BleScaleClient.ConnectionState.CONNECTED && uiState.liveWeightKg > 0.0),
                 isCompact = uiState.currentMeasurement != null,
                 impedanceOhm = uiState.impedanceOhm,
-                weightStable = uiState.weightStable
+                measurementStage = uiState.measurementStage
             )
 
             AnimatedVisibility(
@@ -268,9 +275,22 @@ fun DashboardContent(
                 uiState.currentMeasurement?.let { measurement ->
                     Column {
                         Spacer(Modifier.height(6.dp))
+                        val member = uiState.availableMembers.firstOrNull { it.id == measurement.memberId }
+                        val age = measurement.ageUsed.takeIf { it > 0 } ?: 30
+                        val heightCm = measurement.heightCmUsed.takeIf { it > 0 }
+                            ?: member?.heightCm ?: 170.0
+                        val sex = member?.sex ?: Sex.MALE
+                        val weightKg = measurement.weightKg
                         MeasurementResultCard(
                             measurement = measurement,
-                            availableMembers = uiState.availableMembers
+                            availableMembers = uiState.availableMembers,
+                            onMetricClick = { key ->
+                                val values = com.example.dianzicheng.domain.MetricKey.entries
+                                    .associateWith { k ->
+                                        com.example.dianzicheng.domain.MetricCatalog.valueOf(k, measurement) ?: 0.0
+                                    }
+                                onNavigateToMetric(buildMetricGuideRoute(key, values, sex, age, weightKg, heightCm))
+                            }
                         )
                     }
                 }
@@ -424,7 +444,7 @@ private fun WeightHero(
     isMeasuring: Boolean,
     isCompact: Boolean,
     impedanceOhm: Double = 0.0,
-    weightStable: Boolean = false
+    measurementStage: Int = 0
 ) {
     val palette = hyperPalette
     val transition = rememberInfiniteTransition(label = "weightAura")
@@ -499,16 +519,10 @@ private fun WeightHero(
                 )
             }
             Spacer(Modifier.height(2.dp))
-            // 三段式测量阶段：0=体重测量中，1=体脂测量中，2=测量完成
-            val stage = when {
-                // 已有完整保存结果（isCompact 表示 currentMeasurement 已保存）→ 完成。
-                // 注意：不能用 impedanceOhm > 0 判完成，阻抗可能来自上一次残留，导致「一碰秤就完成」。
-                isCompact -> 2
-                // 体重已真正稳定保持（不再爬升），等待阻抗帧 → 体脂测量中
-                weightStable && weight > 0.0 -> 1
-                // 体重测量中或未上秤
-                else -> 0
-            }
+            // 三段式测量阶段：0=体重测量中，1=体脂测量中，2=测量完成。
+            // 直接使用 ViewModel 状态机的 measurementStage，避免用 currentMeasurement/impedance
+            // 残留推断导致「一碰秤就完成」或「先保存体重就提前完成」。
+            val stage = measurementStage.coerceIn(0, 2)
             Text(
                 text = when (stage) {
                     2 -> "测量完成"
@@ -627,7 +641,8 @@ private fun MeasurementProgressBar(stage: Int) {
 @Composable
 fun MeasurementResultCard(
     measurement: BodyMeasurement,
-    availableMembers: List<FamilyMember>
+    availableMembers: List<FamilyMember>,
+    onMetricClick: (MetricKey) -> Unit = {}
 ) {
     val palette = hyperPalette
     val hasBia = measurement.impedanceOhm > 0.0 && measurement.bodyFatPct > 0.0
@@ -670,19 +685,22 @@ fun MeasurementResultCard(
                     label = "BMI",
                     value = if (measurement.bmi > 0.0) String.format("%.1f", measurement.bmi) else "--",
                     status = if (measurement.bmi > 0.0) getBmiStatus(measurement.bmi) else null,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    onClick = { onMetricClick(MetricKey.BMI) }
                 )
                 MetricCell(
                     label = "体脂率",
                     value = if (hasBia) String.format("%.1f%%", measurement.bodyFatPct) else "--",
                     status = if (hasBia) getFatStatus(measurement.bodyFatPct, isMale) else null,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    onClick = { onMetricClick(MetricKey.BODY_FAT) }
                 )
                 MetricCell(
                     label = "水分",
                     value = if (hasBia) String.format("%.1f%%", measurement.waterPct) else "--",
                     status = if (hasBia) (if (measurement.waterPct in 50.0..65.0) "标准" else "注意") else null,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    onClick = { onMetricClick(MetricKey.WATER) }
                 )
             }
 
@@ -692,9 +710,9 @@ fun MeasurementResultCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-                MetricCell("肌肉量", if (hasBia) String.format("%.1fkg", measurement.muscleKg) else "--", modifier = Modifier.weight(1f))
-                MetricCell("蛋白质", if (hasBia) String.format("%.1f%%", measurement.proteinPct) else "--", modifier = Modifier.weight(1f))
-                MetricCell("骨量", if (hasBia) String.format("%.1fkg", measurement.boneMassKg) else "--", modifier = Modifier.weight(1f))
+                MetricCell("肌肉量", if (hasBia) String.format("%.1fkg", measurement.muscleKg) else "--", modifier = Modifier.weight(1f), onClick = { onMetricClick(MetricKey.MUSCLE) })
+                MetricCell("蛋白质", if (hasBia) String.format("%.1f%%", measurement.proteinPct) else "--", modifier = Modifier.weight(1f), onClick = { onMetricClick(MetricKey.PROTEIN) })
+                MetricCell("骨量", if (hasBia) String.format("%.1fkg", measurement.boneMassKg) else "--", modifier = Modifier.weight(1f), onClick = { onMetricClick(MetricKey.BONE) })
             }
 
             Spacer(Modifier.height(12.dp))
@@ -731,13 +749,19 @@ private fun MetricCell(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
-    status: String? = null
+    status: String? = null,
+    onClick: () -> Unit = {}
 ) {
     val palette = hyperPalette
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(palette.trackBackground)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
             .padding(vertical = 10.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

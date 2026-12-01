@@ -337,9 +337,14 @@ class ScaleViewModel(
                         _uiState.update { it.copy(currentMeasurement = null) }
                     }
                 } else if (weight <= 0.0) {
-                    // 体重归零，说明用户已离秤：仅当锁定体重 >= 3.0kg、且该锁定值已
-                    // 持续稳定保持足够时长（而非快速波动/轻踩），才判定为有效测量并提交。
                     val sessionId = activeSessionId ?: lastLockedSessionId
+                    // 只有确实存在本次测量会话时，0.0 才代表「用户离秤」。
+                    // 应用刚启动 / 未上秤时 BLE 也会推 0.0，此时不能把阶段误设成「测量完成」。
+                    if (sessionId != null) {
+                        _uiState.update { it.copy(measurementStage = 2) }
+                    }
+                    // 用户已离秤：测量流程结束，进度条进入「测量完成」阶段。
+                    // 体重稳定时已先保存体重，此处仅在尚未保存时兜底提交。
                     val heldStableLongEnough = lastLockedChangeMs > 0L &&
                         System.currentTimeMillis() - lastLockedChangeMs >= STABLE_HOLD_REQUIRED_MS
                     if (sessionId != null && !sessionCommitted && pendingSaveMeasurement == null && currentLockedWeightKg >= 3.0 && heldStableLongEnough) {
@@ -412,7 +417,9 @@ class ScaleViewModel(
                             lastLockedChangeMs = System.currentTimeMillis()
                             // 新会话锁定：体重测量阶段刚开始，体重尚未稳定保持；
                             // 同时清空上一次的测量结果，避免「一碰秤就显示测量完成」的残留
-                            _uiState.update { it.copy(weightStable = false, currentMeasurement = null) }
+                            _uiState.update {
+                                it.copy(weightStable = false, measurementStage = 0, currentMeasurement = null)
+                            }
                             AppLogger.i(TAG, "体重锁定稳定: ${String.format("%.2f", w)} kg")
                             val newSessionId = java.util.UUID.randomUUID().toString()
                             activeSessionId = newSessionId
@@ -463,11 +470,10 @@ class ScaleViewModel(
                 val lockStillValid = liveWeight <= 0.0 || liveWeight <= currentLockedWeightKg + SUPERSEDE_THRESHOLD_KG
                 if (imp > 0.0 && sessionId != null && currentLockedWeightKg >= 3.0 && lockStillValid) {
                     AppLogger.i(TAG, "收到阻抗数据: ${imp.toInt()} Ω，更新记录 sessionId=${sessionId.take(8)}")
-                    // 阻抗到达：取消「等阻抗超时」降级任务，并用真实阻抗提交保存（幂等覆盖）。
-                    // 无论之前是否已提交（降级保存过仅体重），都以带阻抗的完整结果覆盖，
-                    // 从而让「体脂测量 → 测量完成」的进度条正确跟随真实阻抗到达时机。
+                    // 阻抗到达：真实体脂数据到齐，进入「测量完成」阶段，并用真实阻抗覆盖保存。
                     waitImpedanceJob?.cancel()
                     waitImpedanceJob = null
+                    _uiState.update { it.copy(measurementStage = 2) }
                     processMeasurement(
                         sessionId = sessionId,
                         timestamp = getSessionTimestamp(),
@@ -575,12 +581,15 @@ class ScaleViewModel(
      * @param sessionId  本次称量的唯一会话 ID（UUID 字符串）
      * @param timestamp  本次称量开始时的时间戳（毫秒，固定值，不随多次保存改变）
      * @param commitToDb 是否写入数据库（及触发参考体重更新与 Health Connect 同步）
+     * @param allowConfirm 是否允许在此刻弹出「体重差异确认」。体重稳定保持后仅先保存体重，
+     *                     此时不能弹；只有阻抗到达或下秤进入最终保存阶段才允许。
      * @param explicitImpedance 显式指定的阻抗值（Ω），null 表示默认从 BLE 读取
      */
     private fun processMeasurement(
         sessionId: String,
         timestamp: Long,
         commitToDb: Boolean,
+        allowConfirm: Boolean = true,
         explicitImpedance: Double? = null,
         explicitWeight: Double? = null
     ) {
@@ -656,7 +665,7 @@ class ScaleViewModel(
                     val needConfirm = lastWeight != null &&
                         kotlin.math.abs(lastWeight - weight) >= 5.0
 
-                    if (needConfirm) {
+                    if (needConfirm && allowConfirm) {
                         // 挂起保存，等待用户确认；暂不写库
                         pendingSaveMeasurement = finalMeasurement
                         pendingSaveMember = targetMember
@@ -667,6 +676,10 @@ class ScaleViewModel(
                             )
                         }
                         AppLogger.i(TAG, "体重差 ${String.format("%.2f", kotlin.math.abs(lastWeight - weight))}kg，等待用户确认是否保存")
+                    } else if (needConfirm) {
+                        // 体重稳定保持阶段：先保存体重，但不要提前弹确认框。
+                        // 本次会话暂不写库；等阻抗到达或下秤最终保存时再走确认流程。
+                        AppLogger.i(TAG, "体重差 ${String.format("%.2f", kotlin.math.abs(lastWeight - weight))}kg，推迟到最终保存阶段再确认")
                     } else {
                         // 差值正常（或该成员无历史记录），直接保存
                         doSave(finalMeasurement, targetMember, sessionId).let {
@@ -820,22 +833,19 @@ class ScaleViewModel(
                 currentLockedWeightKg >= 3.0
             ) {
                 // 体重已真正稳定保持（不再爬升），进入「体脂测量」阶段
-                _uiState.update { it.copy(weightStable = true) }
-                AppLogger.i(TAG, "体重已稳定保持 ${STABLE_HOLD_REQUIRED_MS}ms，进入体脂测量阶段，等待阻抗: sessionId=${sessionId.take(8)}")
+                _uiState.update { it.copy(weightStable = true, measurementStage = 1) }
+                AppLogger.i(TAG, "体重已稳定保持 ${STABLE_HOLD_REQUIRED_MS}ms，进入体脂测量阶段: sessionId=${sessionId.take(8)}")
 
-                // 启动「等阻抗超时」降级任务：穿袜/未踩电极时，超时后仍以体重+阻抗0保存
-                waitImpedanceJob?.cancel()
-                waitImpedanceJob = viewModelScope.launch {
-                    delay(WAIT_IMPEDANCE_TIMEOUT_MS)
-                    val stillWaiting = !sessionCommitted &&
-                        activeSessionId == sessionId &&
-                        bleClient.impedance.value <= 0.0 &&
-                        currentLockedWeightKg >= 3.0
-                    if (stillWaiting) {
-                        AppLogger.i(TAG, "等待阻抗超时 (${WAIT_IMPEDANCE_TIMEOUT_MS}ms)，降级为仅体重保存: sessionId=${sessionId.take(8)}")
-                        processMeasurement(sessionId, getSessionTimestamp(), commitToDb = true)
-                    }
-                }
+                // 【关键】体重稳定即先保存体重记录，不再等阻抗：
+                // 这样「只想量体重」的用户下秤时记录已存在，可立即结束测量；
+                // 若之后收到阻抗帧，会由 impedance collect 以带体脂的完整结果覆盖。
+                // 进度条阶段由 measurementStage 状态机控制，先保存体重不会误跳到「测量完成」。
+                processMeasurement(
+                    sessionId = sessionId,
+                    timestamp = getSessionTimestamp(),
+                    commitToDb = true,
+                    allowConfirm = false
+                )
             }
         }
     }

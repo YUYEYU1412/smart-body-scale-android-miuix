@@ -210,7 +210,8 @@ fun MainScreen(
                                     profileViewModel = profileViewModel,
                                     onNavigateToPairing = { navController.navigate("pairing") },
                                     onNavigateToRecords = { navController.navigate("records") },
-                                    onNavigateToDetail = { id -> navController.navigate("detail/$id") }
+                                    onNavigateToDetail = { id -> navController.navigate("detail/$id") },
+                                    onNavigateToMetric = { route -> navController.navigate(route) }
                                 )
                                 }
                             }
@@ -232,8 +233,36 @@ fun MainScreen(
                                 MeasurementDetailScreen(
                                     measurementId = id,
                                     viewModel = historyViewModel,
-                                    onNavigateBack = { navController.popBackStack() }
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onNavigateToMetric = { route -> navController.navigate(route) }
                                 )
+                                }
+                            }
+                            composable(
+                                route = "metric-guide/{key}?values={values}&meta={meta}",
+                                arguments = listOf(
+                                    navArgument("key") { type = NavType.StringType },
+                                    navArgument("values") { type = NavType.StringType; defaultValue = "" },
+                                    navArgument("meta") { type = NavType.StringType; defaultValue = "" }
+                                )
+                            ) { backStackEntry ->
+                                val keyName = backStackEntry.arguments?.getString("key") ?: "BMI"
+                                val valuesRaw = backStackEntry.arguments?.getString("values").orEmpty()
+                                val metaRaw = backStackEntry.arguments?.getString("meta").orEmpty()
+                                val metricKey = runCatching { com.example.dianzicheng.domain.MetricKey.valueOf(keyName) }
+                                    .getOrDefault(com.example.dianzicheng.domain.MetricKey.BMI)
+                                val values = com.example.dianzicheng.ui.metricGuideValuesFromQuery(valuesRaw)
+                                val (sex, age, weightKg, heightCm) = com.example.dianzicheng.ui.metricGuideMetaFromQuery(metaRaw)
+                                CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
+                                    MetricGuideScreen(
+                                        initialMetric = metricKey,
+                                        values = values,
+                                        sex = sex,
+                                        age = age,
+                                        weightKg = weightKg,
+                                        heightCm = heightCm,
+                                        onNavigateBack = { navController.popBackStack() }
+                                    )
                                 }
                             }
                             composable("pairing") {
@@ -324,7 +353,8 @@ private fun MainTabPager(
     profileViewModel: ProfileViewModel,
     onNavigateToPairing: () -> Unit,
     onNavigateToRecords: () -> Unit,
-    onNavigateToDetail: (String) -> Unit
+    onNavigateToDetail: (String) -> Unit,
+    onNavigateToMetric: (String) -> Unit
 ) {
     HorizontalPager(
         state = pagerState,
@@ -335,7 +365,8 @@ private fun MainTabPager(
         when (page) {
             0 -> DashboardScreen(
                 viewModel = scaleViewModel,
-                onNavigateToPairing = onNavigateToPairing
+                onNavigateToPairing = onNavigateToPairing,
+                onNavigateToMetric = onNavigateToMetric
             )
 
             1 -> HistoryScreen(

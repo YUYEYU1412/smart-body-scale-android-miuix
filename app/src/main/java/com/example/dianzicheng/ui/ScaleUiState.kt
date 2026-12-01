@@ -32,6 +32,11 @@ data class ScaleUiState(
     val isStable: Boolean = false,
     /** 体重是否已真正稳定保持（不再爬升/抖动），用于区分「体重测量中」与「体脂测量中」。 */
     val weightStable: Boolean = false,
+    /**
+     * 测量阶段：0=体重测量中，1=体脂测量中，2=测量完成。
+     * 由 ViewModel 状态机精确控制，不依赖 currentMeasurement / impedance 残留推断。
+     */
+    val measurementStage: Int = 0,
     val currentMeasurement: BodyMeasurement? = null,
     val selectedMember: FamilyMember? = null,
     val availableMembers: List<FamilyMember> = emptyList(),

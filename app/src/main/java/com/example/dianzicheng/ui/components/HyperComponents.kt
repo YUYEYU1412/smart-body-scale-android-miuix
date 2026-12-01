@@ -280,6 +280,9 @@ fun HyperPill(
             fontSize = fontSize.sp,
             fontWeight = FontWeight.Medium,
             color = contentColor,
+            // 不再对内部 Text 使用 weight：在 LazyRow 等无界宽度容器里会压成 0 宽，
+            // 胶囊文字会消失。改由调用方用 widthIn(max=...) 限制外层宽度，
+            // 这里只需要单行省略即可。
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

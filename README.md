@@ -1,6 +1,6 @@
-# 智能体脂秤 · Miuix 重构版 2.1.0
+# 智能体脂秤 · Miuix 重构版 2.2.0
 
-基于 [maoziban/smart-body-scale-android](https://github.com/maoziban/smart-body-scale-android) 的 UI 重构：Material 3 → [Miuix](https://github.com/compose-miuix-ui/miuix)，按澎湃 OS 4 视觉语言重做。2.1.0 起修复了阿福体脂秤的阻抗协议与体脂算法，并新增与官方一致的三段式测量流程；测量数据仅存本机。
+基于 [maoziban/smart-body-scale-android](https://github.com/maoziban/smart-body-scale-android) 的 UI 重构：Material 3 → [Miuix](https://github.com/compose-miuix-ui/miuix)，按澎湃 OS 4 视觉语言重做。2.1.0 起修复了阿福体脂秤的阻抗协议与体脂算法，并新增与官方一致的三段式测量流程；2.2.0 新增指标详情与健康参考区间，并修复真机实测发现的若干问题；测量数据仅存本机。
 
 > 📋 完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -237,3 +237,21 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 
 ### 4. 版本与验证
 `versionCode 22` / `versionName 2.1.0`；单元测试 103 项通过；真机完成完整称重链路验证。
+
+---
+
+## 十二、2.2.0（指标详情 + 真机问题修复）
+
+### 1. 指标详情与健康参考
+- 首页体成分卡、历史趋势洞察卡、测量详情里的 BMI / 体脂率 / 水分 / 肌肉量 / 蛋白质 / 骨量均可点击进入统一的指标详情页。
+- 详情页展示分段参考区间、当前评级、指标解释、分析、运动建议与饮食建议；BMI 采用中国标准 18.5 / 24 / 28，体脂率按性别区分。
+- 历史趋势洞察卡同步显示彩色参考区间条与当前评级；游标改为细竖线，不再遮挡彩色条。
+
+### 2. 真机问题修复
+- 冷启动时 BLE 推 `0.0` 不再被误判为「离秤」，首页不再一打开就显示「测量完成」。
+- 指标详情页卡片内容改为纵向排列，修复文字/数值/区间条全部重叠的问题；顶部七项指标 tab 可点击切换。
+- 记录明细里的成员胶囊文字不再变成空圆点；超长成员名省略且不会顶走相邻控件。
+- 体重差异 ≥5kg 的确认弹窗推迟到阻抗到达或下秤最终保存阶段，不再在体重稳定刚结束时弹出。
+
+### 3. 版本与验证
+`versionCode 23` / `versionName 2.2.0`；构建与单元测试通过；真机验证首屏阶段、指标详情跳转与 tab 切换、成员胶囊显示。
