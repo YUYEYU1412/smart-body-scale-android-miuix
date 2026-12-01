@@ -100,7 +100,11 @@ private fun hyperDarkColors(): Colors = darkColorScheme(
     onPrimaryContainer = Color(0xFFBBD6FF),
     secondaryContainer = Color(0xFF232428),
     onSecondaryContainer = Color(0xFF9AA0AC),
-    background = Color(0xFF000000),
+    // 弹窗背景色（OverlayDialog 默认取 colorScheme.background）。原本是纯黑 #000000，
+    // 与页面 HyperBackground 的纯黑渐变几乎融为一体，深色下弹窗边界看不清。
+    // 提亮到 #232428，让弹窗明显浮在页面之上；根 Scaffold 背景被
+    // HyperBackground 的 fillMaxSize 渐变完全覆盖，不受影响。
+    background = Color(0xFF232428),
     onBackground = Color(0xFFF2F3F5),
     onBackgroundVariant = Color(0xFF8C9099),
     surface = Color(0xFF141518),

@@ -2,6 +2,7 @@ package com.example.dianzicheng.ui
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +39,8 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 object FirstRunProfileState {
@@ -107,7 +110,12 @@ private fun FirstRunProfileDialog(
         show = true,
         title = "完善你的基础信息",
         summary = "用于计算 BMI、体脂率、肌肉量等指标，数据仅保存在本机。",
-        onDismissRequest = onDismiss
+        onDismissRequest = onDismiss,
+        surface = {
+            Modifier
+                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+        }
     ) {
         Column {
             TextField(
@@ -115,7 +123,7 @@ private fun FirstRunProfileDialog(
                 onValueChange = { name = it; error = null },
                 label = "姓名",
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(16.dp)).fillMaxWidth()
             )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -133,7 +141,7 @@ private fun FirstRunProfileDialog(
                     label = "身高 (cm)",
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(16.dp)).weight(1f)
                 )
                 TextField(
                     value = ageText,
@@ -144,7 +152,7 @@ private fun FirstRunProfileDialog(
                     label = "年龄 (岁)",
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(16.dp)).weight(1f)
                 )
             }
             error?.let {
@@ -177,7 +185,7 @@ private fun FirstRunProfileDialog(
             Button(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
             ) {
                 Text("跳过", fontSize = 15.sp, color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
             }

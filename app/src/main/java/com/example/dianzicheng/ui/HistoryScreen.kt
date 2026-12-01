@@ -103,6 +103,8 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -847,7 +849,12 @@ fun MemberSelectionDialog(
         show = true,
         title = "切换成员",
         summary = "只查看该成员的测量趋势与记录",
-        onDismissRequest = onDismiss
+        onDismissRequest = onDismiss,
+        surface = {
+            Modifier
+                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+        }
     ) {
         Column {
             MemberRow("全部成员", "汇总所有家庭成员的记录", selectedMemberId == null, palette.accentBlue) {
@@ -865,7 +872,7 @@ fun MemberSelectionDialog(
             Button(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
             ) {
                 Text("取消", fontSize = 16.sp)
             }
@@ -1006,7 +1013,12 @@ fun HistoryRecordsScreen(
             title = "确认删除",
             summary = "确定要删除 ${dateFormat.format(Date(target.measuredAtEpochMs))} 的 " +
                 "${String.format(Locale.getDefault(), "%.2f", target.weightKg)} kg 记录吗？此操作无法撤销。",
-            onDismissRequest = { measurementToDelete = null }
+            onDismissRequest = { measurementToDelete = null },
+            surface = {
+                Modifier
+                    .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                    .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+            }
         ) {
             Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1015,7 +1027,7 @@ fun HistoryRecordsScreen(
                 Button(
                     onClick = { measurementToDelete = null },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                    colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
                 ) {
                     Text("取消", fontSize = 16.sp)
                 }
@@ -1543,7 +1555,12 @@ fun RebindMemberDialog(
         title = "重新匹配归属成员",
         summary = "将 ${String.format(Locale.getDefault(), "%.2f", measurement.weightKg)} kg 的记录归属给指定成员，" +
             "系统会按其身高年龄重算全部体成分指标。",
-        onDismissRequest = onDismiss
+        onDismissRequest = onDismiss,
+        surface = {
+            Modifier
+                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+        }
     ) {
         Column {
             if (members.isEmpty()) {
@@ -1568,7 +1585,7 @@ fun RebindMemberDialog(
             Button(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
             ) {
                 Text("取消", fontSize = 16.sp)
             }

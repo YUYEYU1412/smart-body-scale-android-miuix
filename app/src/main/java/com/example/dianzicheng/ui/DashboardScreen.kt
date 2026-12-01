@@ -79,6 +79,8 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -308,7 +310,12 @@ fun DashboardContent(
         show = uiState.showNewMemberAlert,
         title = "发现新成员？",
         summary = "本次体重与已有成员的参考体重差距较大，若为家庭成员称重，可稍后在「我的」页面添加新成员以获得更准确的体成分计算。",
-        onDismissRequest = onDismissAlert
+        onDismissRequest = onDismissAlert,
+        surface = {
+            Modifier
+                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+        }
     ) {
         Button(
             onClick = onDismissAlert,
@@ -324,7 +331,12 @@ fun DashboardContent(
         title = "确认保存本次测量？",
         summary = "本次体重与上次测量相差 ${String.format("%.1f", uiState.saveConfirmDiffKg)} kg，" +
             "请确认是否为本人测量，以免误记。",
-        onDismissRequest = { onDiscardSave() }
+        onDismissRequest = { onDiscardSave() },
+        surface = {
+            Modifier
+                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+        }
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -333,7 +345,7 @@ fun DashboardContent(
             Button(
                 onClick = onDiscardSave,
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
             ) {
                 Text("丢弃", fontSize = 16.sp)
             }
@@ -797,7 +809,7 @@ private fun ActionArea(
                     }
                     Button(
                         onClick = onStartScan,
-                        colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                        colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
                     ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
@@ -882,7 +894,12 @@ fun SelectMemberDialog(
         show = true,
         title = "选择绑定成员",
         summary = "选择成员后，系统会用其身高、年龄与性别重新计算体脂率等指标。",
-        onDismissRequest = onDismiss
+        onDismissRequest = onDismiss,
+        surface = {
+            Modifier
+                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+        }
     ) {
         Column {
             MemberOption(
@@ -915,7 +932,7 @@ fun SelectMemberDialog(
             Button(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
             ) {
                 Text("关闭", fontSize = 16.sp)
             }

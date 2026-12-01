@@ -32,6 +32,8 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -48,7 +50,12 @@ fun SelectBodyAlgorithmDialog(
         show = true,
         title = "体成分计算算法",
         summary = "不同算法给出的体脂率、肌肉量会有差异，可随时切换。",
-        onDismissRequest = onDismiss
+        onDismissRequest = onDismiss,
+        surface = {
+            Modifier
+                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+        }
     ) {
         Column {
             BodyAlgorithmType.entries.forEach { algorithm ->
@@ -113,7 +120,7 @@ fun SelectBodyAlgorithmDialog(
             Button(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
             ) {
                 Text("完成", fontSize = 16.sp)
             }

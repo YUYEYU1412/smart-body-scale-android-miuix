@@ -4,6 +4,7 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -94,6 +95,8 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -500,7 +503,7 @@ fun ProfileContent(
                             try {
                                 context.startActivity(
                                     Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
-                                        "https://github.com/YUYEYU1412/smart-body-scale-android"
+                                        "https://github.com/YUYEYU1412/smart-body-scale-android-miuix"
                                     ))
                                 )
                             } catch (_: Exception) {
@@ -821,7 +824,12 @@ fun ConfirmDialog(
         show = true,
         title = title,
         summary = summary,
-        onDismissRequest = onDismiss
+        onDismissRequest = onDismiss,
+        surface = {
+            Modifier
+                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+        }
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -830,7 +838,7 @@ fun ConfirmDialog(
             Button(
                 onClick = onDismiss,
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
             ) {
                 Text("取消", fontSize = 16.sp)
             }
@@ -872,7 +880,12 @@ fun AddMemberDialog(
         show = true,
         title = if (initial == null) "添加新成员" else "编辑成员",
         summary = "身高、年龄与性别会用于体脂率等指标计算",
-        onDismissRequest = onDismiss
+        onDismissRequest = onDismiss,
+        surface = {
+            Modifier
+                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+        }
     ) {
         Column {
             TextField(
@@ -880,7 +893,7 @@ fun AddMemberDialog(
                 onValueChange = { name = it },
                 label = "姓名",
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(16.dp)).fillMaxWidth()
             )
             Spacer(Modifier.height(10.dp))
             Row(
@@ -901,7 +914,7 @@ fun AddMemberDialog(
                     label = "身高 (cm)",
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(16.dp)).weight(1f)
                 )
                 TextField(
                     value = age,
@@ -909,7 +922,7 @@ fun AddMemberDialog(
                     label = "年龄 (岁)",
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(16.dp)).weight(1f)
                 )
             }
             Spacer(Modifier.height(16.dp))
@@ -920,7 +933,7 @@ fun AddMemberDialog(
                 Button(
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                    colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
                 ) {
                     Text("取消", fontSize = 16.sp)
                 }
@@ -992,7 +1005,12 @@ fun WebDavConfigDialog(
         show = true,
         title = "配置 WebDAV 云同步",
         summary = "支持坚果云、Nextcloud、OwnCloud、NAS 等标准 WebDAV 服务。",
-        onDismissRequest = onDismiss
+        onDismissRequest = onDismiss,
+        surface = {
+            Modifier
+                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+        }
     ) {
         Column {
             TextField(
@@ -1000,7 +1018,7 @@ fun WebDavConfigDialog(
                 onValueChange = { url = it },
                 label = "服务器 URL",
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(16.dp)).fillMaxWidth()
             )
             Spacer(Modifier.height(10.dp))
             TextField(
@@ -1008,7 +1026,7 @@ fun WebDavConfigDialog(
                 onValueChange = { username = it },
                 label = "账号 / 用户名",
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(16.dp)).fillMaxWidth()
             )
             Spacer(Modifier.height(10.dp))
             TextField(
@@ -1017,7 +1035,7 @@ fun WebDavConfigDialog(
                 label = "密码 / 应用授权码",
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(16.dp)).fillMaxWidth()
             )
             Spacer(Modifier.height(16.dp))
             Row(
@@ -1028,7 +1046,7 @@ fun WebDavConfigDialog(
                     onClick = { onTest(url, username, password) },
                     modifier = Modifier.weight(1f),
                     enabled = !isOperating,
-                    colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                    colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
                 ) {
                     if (isOperating) LoadingRing(color = MiuixTheme.colorScheme.primary, size = 16.dp)
                     else Text("测试连接", fontSize = 15.sp)
@@ -1045,7 +1063,7 @@ fun WebDavConfigDialog(
             Button(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
             ) {
                 Text("取消", fontSize = 15.sp)
             }
@@ -1068,7 +1086,12 @@ fun HealthConnectSyncDialog(
         show = true,
         title = "系统健康 (Health Connect)",
         summary = "开启并授权后，可将体重、体脂率、去脂体重、骨量、身体水分写入 Android 系统健康中心。",
-        onDismissRequest = onDismiss
+        onDismissRequest = onDismiss,
+        surface = {
+            Modifier
+                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+        }
     ) {
         Column {
             Row(
@@ -1128,7 +1151,7 @@ fun HealthConnectSyncDialog(
             Button(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
             ) {
                 Text("完成", fontSize = 16.sp)
             }
@@ -1162,7 +1185,12 @@ fun ZeppLifeConfigDialog(
         show = true,
         title = "Zepp Life 云端同步",
         summary = "支持华米账号密码登录提取 Token，或直接填入免密 AppToken 直连。",
-        onDismissRequest = onDismiss
+        onDismissRequest = onDismiss,
+        surface = {
+            Modifier
+                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+        }
     ) {
         Column {
             Row(
@@ -1210,7 +1238,7 @@ fun ZeppLifeConfigDialog(
                 onValueChange = { account = it },
                 label = "Zepp/华米 手机号或邮箱",
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(16.dp)).fillMaxWidth()
             )
             Spacer(Modifier.height(10.dp))
             TextField(
@@ -1219,7 +1247,7 @@ fun ZeppLifeConfigDialog(
                 label = "登录密码",
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(16.dp)).fillMaxWidth()
             )
             Spacer(Modifier.height(10.dp))
             TextField(
@@ -1227,7 +1255,7 @@ fun ZeppLifeConfigDialog(
                 onValueChange = { token = it },
                 label = "AppToken（可选）",
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(16.dp)).fillMaxWidth()
             )
             Spacer(Modifier.height(10.dp))
             TextField(
@@ -1235,7 +1263,7 @@ fun ZeppLifeConfigDialog(
                 onValueChange = { userId = it },
                 label = "User ID（可选）",
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(16.dp)).fillMaxWidth()
             )
             testResult?.let {
                 Spacer(Modifier.height(8.dp))
@@ -1259,7 +1287,7 @@ fun ZeppLifeConfigDialog(
                     },
                     modifier = Modifier.weight(1f),
                     enabled = !isOperating,
-                    colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                    colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
                 ) {
                     if (isOperating) LoadingRing(color = MiuixTheme.colorScheme.primary, size = 16.dp)
                     else Text("测试 / 提取", fontSize = 15.sp)
@@ -1276,7 +1304,7 @@ fun ZeppLifeConfigDialog(
             Button(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
             ) {
                 Text("取消", fontSize = 15.sp)
             }
@@ -1310,7 +1338,12 @@ fun LogViewerDialog(
         show = true,
         title = "运行日志",
         summary = "${entries.size} 条记录 · 用于排查蓝牙连接问题",
-        onDismissRequest = onDismiss
+        onDismissRequest = onDismiss,
+        surface = {
+            Modifier
+                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+        }
     ) {
         Column {
             Row(
@@ -1384,7 +1417,7 @@ fun LogViewerDialog(
             Button(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
             ) {
                 Text("关闭", fontSize = 16.sp)
             }

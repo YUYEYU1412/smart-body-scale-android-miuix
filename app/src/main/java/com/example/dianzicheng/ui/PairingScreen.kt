@@ -366,7 +366,7 @@ fun PairingScreen(
                             Button(
                                 onClick = onPairingComplete,
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                                colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
                             ) {
                                 Text(
                                     "暂不绑定，先去主页",

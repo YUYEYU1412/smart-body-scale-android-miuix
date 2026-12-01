@@ -37,6 +37,8 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -62,7 +64,12 @@ fun SelectScaleModelDialog(
         show = true,
         title = "体脂秤型号与品牌",
         summary = "不确定就选「自动识别」，它会自动匹配协议；指定型号可提高解析成功率。",
-        onDismissRequest = onDismiss
+        onDismissRequest = onDismiss,
+        surface = {
+            Modifier
+                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+        }
     ) {
         Column {
             Column(
@@ -155,8 +162,8 @@ fun SelectScaleModelDialog(
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
-                        color = Color.Transparent,
-                        contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                        color = MiuixTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest
                     )
                 ) {
                     Text("取消", fontSize = 16.sp)
