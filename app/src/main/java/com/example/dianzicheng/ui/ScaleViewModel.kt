@@ -339,29 +339,35 @@ class ScaleViewModel(
                 } else if (weight <= 0.0) {
                     val sessionId = activeSessionId ?: lastLockedSessionId
                     // 只有确实存在本次测量会话时，0.0 才代表「用户离秤」。
-                    // 应用刚启动 / 未上秤时 BLE 也会推 0.0，此时不能把阶段误设成「测量完成」。
-                    if (sessionId != null) {
-                        _uiState.update { it.copy(measurementStage = 2) }
-                    }
-                    // 用户已离秤：测量流程结束，进度条进入「测量完成」阶段。
-                    // 体重稳定时已先保存体重，此处仅在尚未保存时兜底提交。
-                    val heldStableLongEnough = lastLockedChangeMs > 0L &&
-                        System.currentTimeMillis() - lastLockedChangeMs >= STABLE_HOLD_REQUIRED_MS
-                    if (sessionId != null && !sessionCommitted && pendingSaveMeasurement == null && currentLockedWeightKg >= 3.0 && heldStableLongEnough) {
-                        AppLogger.i(TAG, "下秤，兜底提交本次测量: sessionId=${sessionId.take(8)}")
-                        // 下秤立即保存（只想量体重时无需继续等阻抗超时），取消等阻抗任务
-                        waitImpedanceJob?.cancel()
-                        waitImpedanceJob = null
-                        // 提交决策交由 processMeasurement 内部完成（差值 ≥5kg 会挂起等待确认）
-                        processMeasurement(sessionId, getSessionTimestamp(), commitToDb = true)
-                    } else if (sessionId != null && !sessionCommitted && currentLockedWeightKg >= 3.0 && !heldStableLongEnough) {
-                        // 体重未稳定保持足够时长就下秤：判定为轻踩/无效称重，丢弃本次会话
-                        AppLogger.i(TAG, "下秤时体重未稳定保持足够时长，判定为无效称重，丢弃会话: sessionId=${sessionId.take(8)}")
-                        activeSessionId = null
-                        lastLockedSessionId = null
-                        sessionCommitted = false
-                        currentLockedWeightKg = 0.0
-                        _uiState.update { it.copy(currentMeasurement = null) }
+                    // 应用刚启动 / 未上秤时 BLE 也会推 0.0，此时既不落库也不改阶段。
+                    if (sessionId != null && currentLockedWeightKg >= 3.0) {
+                        // 稳定保持足够时长才算有效称重，过滤轻踩 / 物品划过
+                        val heldStableLongEnough = lastLockedChangeMs > 0L &&
+                            System.currentTimeMillis() - lastLockedChangeMs >= STABLE_HOLD_REQUIRED_MS
+                        when {
+                            // 最终落库：阻抗到齐或只测体重，都在下秤这一刻写入（差值 ≥5kg 会挂起确认）
+                            !sessionCommitted && pendingSaveMeasurement == null && heldStableLongEnough -> {
+                                AppLogger.i(TAG, "下秤，落库本次测量: sessionId=${sessionId.take(8)}")
+                                waitImpedanceJob?.cancel()
+                                waitImpedanceJob = null
+                                _uiState.update { it.copy(measurementStage = 2) }
+                                // 提交决策交由 processMeasurement 内部完成（差值 ≥5kg 会挂起等待确认）
+                                processMeasurement(sessionId, getSessionTimestamp(), commitToDb = true)
+                            }
+                            // 已落库（阻抗先到）或已挂起确认：只推进完成阶段
+                            sessionCommitted || pendingSaveMeasurement != null -> {
+                                _uiState.update { it.copy(measurementStage = 2) }
+                            }
+                            // 稳定时长不足：轻踩 / 无效称重，丢弃会话并回到体重测量阶段
+                            else -> {
+                                AppLogger.i(TAG, "下秤时体重未稳定保持足够时长，判定为无效称重，丢弃会话: sessionId=${sessionId.take(8)}")
+                                activeSessionId = null
+                                lastLockedSessionId = null
+                                sessionCommitted = false
+                                currentLockedWeightKg = 0.0
+                                _uiState.update { it.copy(measurementStage = 0, currentMeasurement = null) }
+                            }
+                        }
                     }
                     activeSessionId = null
                     hasAlertedForCurrentSession = false
@@ -581,8 +587,8 @@ class ScaleViewModel(
      * @param sessionId  本次称量的唯一会话 ID（UUID 字符串）
      * @param timestamp  本次称量开始时的时间戳（毫秒，固定值，不随多次保存改变）
      * @param commitToDb 是否写入数据库（及触发参考体重更新与 Health Connect 同步）
-     * @param allowConfirm 是否允许在此刻弹出「体重差异确认」。体重稳定保持后仅先保存体重，
-     *                     此时不能弹；只有阻抗到达或下秤进入最终保存阶段才允许。
+     * @param allowConfirm 是否允许在此刻弹出「体重差异确认」。落库只发生在阻抗到达或下秤
+     *                     这两个最终阶段，因此正常情况下均为 true。
      * @param explicitImpedance 显式指定的阻抗值（Ω），null 表示默认从 BLE 读取
      */
     private fun processMeasurement(
@@ -677,8 +683,7 @@ class ScaleViewModel(
                         }
                         AppLogger.i(TAG, "体重差 ${String.format("%.2f", kotlin.math.abs(lastWeight - weight))}kg，等待用户确认是否保存")
                     } else if (needConfirm) {
-                        // 体重稳定保持阶段：先保存体重，但不要提前弹确认框。
-                        // 本次会话暂不写库；等阻抗到达或下秤最终保存时再走确认流程。
+                        // 调用方明确要求暂不弹确认（一般用于仅计算/展示的中间态），本次不写库。
                         AppLogger.i(TAG, "体重差 ${String.format("%.2f", kotlin.math.abs(lastWeight - weight))}kg，推迟到最终保存阶段再确认")
                     } else {
                         // 差值正常（或该成员无历史记录），直接保存
@@ -813,13 +818,13 @@ class ScaleViewModel(
     /**
      * 启动/重置「锁定值稳定保持后进入体脂测量阶段」的延迟任务。
      *
-     * 每次锁定体重值发生变化时调用本方法，会取消上一次的延迟任务并重新计时。
-     * 当锁定值保持稳定达到 STABLE_HOLD_REQUIRED_MS 后，标记体重已稳定（进入「体脂测量」阶段），
-     * 但【不立即保存】——等待真实阻抗（D6 帧）到达后再由阻抗 collect 触发保存，
-     * 从而让「体脂测量 → 测量完成」的进度条正确跟随真实阻抗到达时机。
+     * 借鉴 afu-scale-flutter 的测量阶段设计：体重稳定只代表「体重测量完成」，
+     * 此时【不写库】，只把阶段推进到「体脂测量」；真正的落库发生在：
+     * 1. 真实阻抗（D6 帧）到达 —— 一次写入体重 + 体脂的完整记录；
+     * 2. 用户下秤且阻抗一直没来 —— 以「仅体重」落库，避免记录悬空。
      *
-     * 边界处理：若长时间（WAIT_IMPEDANCE_TIMEOUT_MS）仍未收到阻抗（如穿袜、未踩电极），
-     * 则降级为「仅体重」保存，避免记录永久悬空。
+     * 这样一次称重绝大多数情况下只写一次库，也不存在「稳定时先写一份残缺记录、
+     * 下秤再兜底」的竞态；差值确认弹窗也自然只会在最终落库阶段出现。
      */
     private fun scheduleStableCommit(sessionId: String) {
         stableCommitJob?.cancel()
@@ -832,20 +837,9 @@ class ScaleViewModel(
                 bleClient.isStable.value &&
                 currentLockedWeightKg >= 3.0
             ) {
-                // 体重已真正稳定保持（不再爬升），进入「体脂测量」阶段
+                // 体重已真正稳定保持（不再爬升），进入「体脂测量」阶段；不写库。
                 _uiState.update { it.copy(weightStable = true, measurementStage = 1) }
-                AppLogger.i(TAG, "体重已稳定保持 ${STABLE_HOLD_REQUIRED_MS}ms，进入体脂测量阶段: sessionId=${sessionId.take(8)}")
-
-                // 【关键】体重稳定即先保存体重记录，不再等阻抗：
-                // 这样「只想量体重」的用户下秤时记录已存在，可立即结束测量；
-                // 若之后收到阻抗帧，会由 impedance collect 以带体脂的完整结果覆盖。
-                // 进度条阶段由 measurementStage 状态机控制，先保存体重不会误跳到「测量完成」。
-                processMeasurement(
-                    sessionId = sessionId,
-                    timestamp = getSessionTimestamp(),
-                    commitToDb = true,
-                    allowConfirm = false
-                )
+                AppLogger.i(TAG, "体重已稳定保持 ${STABLE_HOLD_REQUIRED_MS}ms，进入体脂测量阶段（等待下秤/阻抗落库）: sessionId=${sessionId.take(8)}")
             }
         }
     }
