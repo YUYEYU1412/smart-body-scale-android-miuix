@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -322,7 +323,10 @@ fun DashboardContent(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, bottom = 80.dp)
+                // 与悬浮底栏共用导航区基准，避免底部手势区/导航栏高度差异导致重叠。
+                // 底栏占位 ≈ 12dp 外边距 + ~64dp 胶囊；这里留 92dp，与底栏保持约 16dp 间距。
+                .navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 92.dp)
         ) {
             ActionArea(
                 uiState = uiState,
