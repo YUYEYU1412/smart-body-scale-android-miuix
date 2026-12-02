@@ -262,12 +262,28 @@ fun ProfileScreen(
         onClearLogs = { viewModel.clearLogs() },
         onShareLogs = {
             val text = viewModel.exportLogsText()
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, text)
-                putExtra(Intent.EXTRA_SUBJECT, "AppLog")
+            try {
+                // 生成为 txt 文件再通过 FileProvider 分享，方便微信/QQ/邮件以附件形式发送
+                val dir = java.io.File(context.cacheDir, "log_share").apply { mkdirs() }
+                val fileName = "体脂秤-运行日志-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.getDefault()).format(Date())}.txt"
+                val file = java.io.File(dir, fileName)
+                file.writeText(text, Charsets.UTF_8)
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    context, "${context.packageName}.fileprovider", file
+                )
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, fileName)
+                    // 同时带上纯文本，兼容只支持文本分享的目标应用
+                    putExtra(Intent.EXTRA_TEXT, text)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(intent, "分享运行日志"))
+            } catch (e: Exception) {
+                AppLogger.e("ProfileScreen", "导出日志文件失败: ${e.message}")
+                Toast.makeText(context, "日志导出失败：${e.message}", Toast.LENGTH_LONG).show()
             }
-            context.startActivity(Intent.createChooser(intent, "分享日志"))
         },
         modifier = modifier
     )

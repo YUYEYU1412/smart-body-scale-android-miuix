@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 运行日志 txt 写到 cacheDir/log_share/，通过 FileProvider 分享给外部应用 -->
+    <cache-path
+        name="shared_logs"
+        path="log_share/" />
+</paths>
