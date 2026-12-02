@@ -64,6 +64,8 @@ import com.example.dianzicheng.domain.BodyMeasurement
 import com.example.dianzicheng.domain.FamilyMember
 import com.example.dianzicheng.domain.MetricKey
 import com.example.dianzicheng.domain.Sex
+import com.example.dianzicheng.domain.WeightFormatter
+import com.example.dianzicheng.domain.WeightUnit
 import com.example.dianzicheng.ui.components.HyperCard
 import com.example.dianzicheng.ui.components.HyperEmptyState
 import com.example.dianzicheng.ui.components.HyperIconButton
@@ -264,7 +266,8 @@ fun DashboardContent(
                     (uiState.connection == BleScaleClient.ConnectionState.CONNECTED && uiState.liveWeightKg > 0.0),
                 isCompact = uiState.currentMeasurement != null,
                 impedanceOhm = uiState.impedanceOhm,
-                measurementStage = uiState.measurementStage
+                measurementStage = uiState.measurementStage,
+                unit = uiState.weightUnit
             )
 
             AnimatedVisibility(
@@ -284,6 +287,7 @@ fun DashboardContent(
                         MeasurementResultCard(
                             measurement = measurement,
                             availableMembers = uiState.availableMembers,
+                            unit = uiState.weightUnit,
                             onMetricClick = { key ->
                                 val values = com.example.dianzicheng.domain.MetricKey.entries
                                     .associateWith { k ->
@@ -351,7 +355,7 @@ fun DashboardContent(
     OverlayDialog(
         show = uiState.showSaveConfirmAlert,
         title = "确认保存本次测量？",
-        summary = "本次体重与上次测量相差 ${String.format("%.1f", uiState.saveConfirmDiffKg)} kg，" +
+        summary = "本次体重与上次测量相差 ${WeightFormatter.format(uiState.saveConfirmDiffKg, uiState.weightUnit, 1)} ${uiState.weightUnit.label}，" +
             "请确认是否为本人测量，以免误记。",
         onDismissRequest = { onDiscardSave() },
         surface = {
@@ -444,7 +448,8 @@ private fun WeightHero(
     isMeasuring: Boolean,
     isCompact: Boolean,
     impedanceOhm: Double = 0.0,
-    measurementStage: Int = 0
+    measurementStage: Int = 0,
+    unit: WeightUnit = WeightUnit.KG
 ) {
     val palette = hyperPalette
     val transition = rememberInfiniteTransition(label = "weightAura")
@@ -460,7 +465,7 @@ private fun WeightHero(
     val auraScale = if (isMeasuring) pulse else 1f
 
     val display by animateFloatAsState(
-        targetValue = weight.toFloat(),
+        targetValue = WeightFormatter.convert(weight, unit).toFloat(),
         animationSpec = tween(320),
         label = "weightValue"
     )
@@ -511,7 +516,7 @@ private fun WeightHero(
                     else MiuixTheme.colorScheme.onSurfaceContainerVariant.copy(alpha = 0.45f)
                 )
                 Text(
-                    text = "kg",
+                    text = unit.label,
                     fontSize = if (isCompact) 20.sp else 24.sp,
                     fontWeight = FontWeight.Medium,
                     color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
@@ -642,6 +647,7 @@ private fun MeasurementProgressBar(stage: Int) {
 fun MeasurementResultCard(
     measurement: BodyMeasurement,
     availableMembers: List<FamilyMember>,
+    unit: WeightUnit = WeightUnit.KG,
     onMetricClick: (MetricKey) -> Unit = {}
 ) {
     val palette = hyperPalette
@@ -710,9 +716,9 @@ fun MeasurementResultCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-                MetricCell("肌肉量", if (hasBia) String.format("%.1fkg", measurement.muscleKg) else "--", modifier = Modifier.weight(1f), onClick = { onMetricClick(MetricKey.MUSCLE) })
+                MetricCell("肌肉量", if (hasBia) "${WeightFormatter.format(measurement.muscleKg, unit, 1)}${unit.label}" else "--", modifier = Modifier.weight(1f), onClick = { onMetricClick(MetricKey.MUSCLE) })
                 MetricCell("蛋白质", if (hasBia) String.format("%.1f%%", measurement.proteinPct) else "--", modifier = Modifier.weight(1f), onClick = { onMetricClick(MetricKey.PROTEIN) })
-                MetricCell("骨量", if (hasBia) String.format("%.1fkg", measurement.boneMassKg) else "--", modifier = Modifier.weight(1f), onClick = { onMetricClick(MetricKey.BONE) })
+                MetricCell("骨量", if (hasBia) "${WeightFormatter.format(measurement.boneMassKg, unit, 1)}${unit.label}" else "--", modifier = Modifier.weight(1f), onClick = { onMetricClick(MetricKey.BONE) })
             }
 
             Spacer(Modifier.height(12.dp))

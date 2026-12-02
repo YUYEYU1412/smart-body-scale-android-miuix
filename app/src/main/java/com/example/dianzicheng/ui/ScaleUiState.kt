@@ -4,6 +4,7 @@ import com.example.dianzicheng.data.ble.BleScaleClient
 import com.example.dianzicheng.domain.BodyMeasurement
 import com.example.dianzicheng.domain.FamilyMember
 import com.example.dianzicheng.domain.ScaleModel
+import com.example.dianzicheng.domain.WeightUnit
 
 /**
  * 称重主界面的 UI 状态数据类（不可变快照）。
@@ -53,5 +54,7 @@ data class ScaleUiState(
     val isBluetoothEnabled: Boolean = true,
     val isLocationEnabled: Boolean = true,
     val selectedScaleModel: ScaleModel = ScaleModel.AUTO,
+    /** 体重显示单位（仅影响展示，存储与计算始终为 kg） */
+    val weightUnit: WeightUnit = WeightUnit.KG,
     val measuredToastTrigger: Int = 0
 )

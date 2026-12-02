@@ -144,6 +144,7 @@ fun MainScreen(
     val lastViewed by historyViewModel.lastViewedRecordsTime.collectAsState()
     val selectedMemberId by historyViewModel.selectedMemberId.collectAsState()
     val members by historyViewModel.members.collectAsState()
+    val weightUnit by profileViewModel.weightUnit.collectAsState()
     val unreadCount = remember(history, lastViewed, selectedMemberId, members) {
         val filtered = if (selectedMemberId == null || members.size <= 1) {
             history
@@ -261,7 +262,8 @@ fun MainScreen(
                                         age = age,
                                         weightKg = weightKg,
                                         heightCm = heightCm,
-                                        onNavigateBack = { navController.popBackStack() }
+                                        onNavigateBack = { navController.popBackStack() },
+                                        unit = weightUnit
                                     )
                                 }
                             }

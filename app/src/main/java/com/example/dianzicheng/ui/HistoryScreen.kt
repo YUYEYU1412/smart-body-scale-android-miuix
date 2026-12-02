@@ -77,6 +77,8 @@ import androidx.compose.ui.unit.sp
 import com.example.dianzicheng.domain.BodyMeasurement
 import com.example.dianzicheng.domain.FamilyMember
 import com.example.dianzicheng.domain.Sex
+import com.example.dianzicheng.domain.WeightFormatter
+import com.example.dianzicheng.domain.WeightUnit
 import com.example.dianzicheng.ui.components.HyperCard
 import com.example.dianzicheng.ui.components.HyperEmptyState
 import com.example.dianzicheng.ui.components.HyperHeroEmptyState
@@ -138,7 +140,8 @@ fun calculateTrendStatistics(
     measurements: List<BodyMeasurement>,
     metric: HistoryMetric,
     timeRange: HistoryTimeRange,
-    memberName: String
+    memberName: String,
+    unit: WeightUnit = WeightUnit.KG
 ): TrendStatistics {
     val inRange = timeRange.filter(measurements)
     val points = inRange
@@ -180,9 +183,9 @@ fun calculateTrendStatistics(
     val healthTip = when (metric) {
         HistoryMetric.WEIGHT -> {
             when {
-                change < -0.3 -> "较期初减重 ${String.format(Locale.getDefault(), "%.2f", abs(change))} kg，减脂成效显著，继续保持健康饮食与规律运动！"
-                change > 0.3 -> "较期初增加 ${String.format(Locale.getDefault(), "%.2f", change)} kg，建议关注热量摄入与日常代谢。"
-                else -> "体重处于平稳波动区间（波动在 ±0.3 kg 内），代谢稳定，维持良好！"
+                change < -0.3 -> "较期初减重 ${WeightFormatter.format(abs(change), unit)} ${unit.label}，减脂成效显著，继续保持健康饮食与规律运动！"
+                change > 0.3 -> "较期初增加 ${WeightFormatter.format(change, unit)} ${unit.label}，建议关注热量摄入与日常代谢。"
+                else -> "体重处于平稳波动区间（波动在 ±${WeightFormatter.format(0.3, unit, 1)} ${unit.label} 内），代谢稳定，维持良好！"
             }
         }
         HistoryMetric.BMI -> {
@@ -234,6 +237,7 @@ fun HistoryScreen(
     val selectedTimeRange by viewModel.selectedTimeRange.collectAsState()
     val selectedMetric by viewModel.selectedMetric.collectAsState()
     val lastViewedRecordsTime by viewModel.lastViewedRecordsTime.collectAsState()
+    val weightUnit by viewModel.weightUnit.collectAsState()
 
     var showMemberSheet by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -259,7 +263,7 @@ fun HistoryScreen(
     val currentMemberName = currentMember?.name ?: "全部成员"
 
     val stats = remember(memberFilteredHistory, selectedMetric, selectedTimeRange, currentMemberName) {
-        calculateTrendStatistics(memberFilteredHistory, selectedMetric, selectedTimeRange, currentMemberName)
+        calculateTrendStatistics(memberFilteredHistory, selectedMetric, selectedTimeRange, currentMemberName, unit = weightUnit)
     }
 
     if (showMemberSheet) {
@@ -283,6 +287,7 @@ fun HistoryScreen(
         selectedTimeRange = selectedTimeRange,
         selectedMetric = selectedMetric,
         stats = stats,
+        unit = weightUnit,
         onMemberClick = { showMemberSheet = true },
         onShareClick = {
             shareTrendReport(
@@ -290,7 +295,8 @@ fun HistoryScreen(
                 memberName = currentMemberName,
                 stats = stats,
                 metric = selectedMetric,
-                timeRange = selectedTimeRange
+                timeRange = selectedTimeRange,
+                unit = weightUnit
             )
         },
         onRecordsClick = {
@@ -312,6 +318,7 @@ fun HistoryContent(
     selectedTimeRange: HistoryTimeRange,
     selectedMetric: HistoryMetric,
     stats: TrendStatistics,
+    unit: WeightUnit = WeightUnit.KG,
     onMemberClick: () -> Unit = {},
     onShareClick: () -> Unit = {},
     onRecordsClick: () -> Unit = {},
@@ -440,8 +447,8 @@ fun HistoryContent(
                         }
                         if (stats.points.isNotEmpty()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ExtremeTag("最高", stats.maxPoint?.second, selectedMetric, palette.accentRed)
-                                ExtremeTag("最低", stats.minPoint?.second, selectedMetric, palette.accentGreen)
+                                ExtremeTag("最高", stats.maxPoint?.second, selectedMetric, palette.accentRed, unit)
+                                ExtremeTag("最低", stats.minPoint?.second, selectedMetric, palette.accentGreen, unit)
                             }
                         }
                     }
@@ -458,6 +465,7 @@ fun HistoryContent(
                         TrendChart(
                             points = stats.points,
                             metric = selectedMetric,
+                            unit = unit,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(228.dp)
@@ -492,7 +500,7 @@ fun HistoryContent(
                             val sign = if (stats.change > 0) "+" else if (stats.change < 0) "-" else ""
                             "$sign${String.format(Locale.getDefault(), "%.2f", abs(stats.change))}"
                         },
-                        unit = selectedMetric.unit,
+                        unit = selectedMetric.displayUnit(unit),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -504,17 +512,17 @@ fun HistoryContent(
             HyperCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
                 Column {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        InsightCell("期初", stats.earliest?.second?.let { selectedMetric.format(it) } ?: "--", Modifier.weight(1f))
-                        InsightCell("最新", stats.latest?.second?.let { selectedMetric.format(it) } ?: "--", Modifier.weight(1f))
-                        InsightCell("均值", if (stats.points.isNotEmpty()) selectedMetric.format(stats.average) else "--", Modifier.weight(1f))
+                        InsightCell("期初", stats.earliest?.second?.let { selectedMetric.format(it, unit) } ?: "--", Modifier.weight(1f))
+                        InsightCell("最新", stats.latest?.second?.let { selectedMetric.format(it, unit) } ?: "--", Modifier.weight(1f))
+                        InsightCell("均值", if (stats.points.isNotEmpty()) selectedMetric.format(stats.average, unit) else "--", Modifier.weight(1f))
                         InsightCell(
                             "极差",
                             if (stats.maxPoint != null && stats.minPoint != null) {
                                 String.format(
                                     Locale.getDefault(),
                                     "%.2f%s",
-                                    stats.maxPoint.second - stats.minPoint.second,
-                                    selectedMetric.unit
+                                    WeightFormatter.convert(stats.maxPoint.second - stats.minPoint.second, unit),
+                                    selectedMetric.displayUnit(unit)
                                 )
                             } else "--",
                             Modifier.weight(1f)
@@ -557,7 +565,7 @@ fun HistoryContent(
                         )
                         Spacer(Modifier.height(8.dp))
                         MetricRangeBarStandalone(
-                            reference = reference,
+                            reference = WeightFormatter.convertReference(reference, unit),
                             progress = evaluation.progress
                         )
                         Spacer(Modifier.height(12.dp))
@@ -607,7 +615,7 @@ fun HistoryContent(
 }
 
 @Composable
-private fun ExtremeTag(label: String, value: Double?, metric: HistoryMetric, color: Color) {
+private fun ExtremeTag(label: String, value: Double?, metric: HistoryMetric, color: Color, unit: WeightUnit = WeightUnit.KG) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
@@ -617,7 +625,7 @@ private fun ExtremeTag(label: String, value: Double?, metric: HistoryMetric, col
         )
         Spacer(Modifier.width(4.dp))
         Text(
-            text = "$label ${value?.let { metric.formatNumberOnly(it) } ?: "--"}",
+            text = "$label ${value?.let { metric.formatNumberOnly(it, unit) } ?: "--"}",
             fontSize = 10.5.sp,
             fontWeight = FontWeight.Medium,
             color = MiuixTheme.colorScheme.onSurfaceContainerVariant
@@ -683,6 +691,7 @@ private fun InsightCell(title: String, value: String, modifier: Modifier = Modif
 fun TrendChart(
     points: List<Pair<BodyMeasurement, Double>>,
     metric: HistoryMetric,
+    unit: WeightUnit = WeightUnit.KG,
     modifier: Modifier = Modifier
 ) {
     val palette = hyperPalette
@@ -847,7 +856,7 @@ fun TrendChart(
                 strokeWidth = 1.2.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f))
             )
-            val label = metric.format(points[index].second)
+            val label = metric.format(points[index].second, unit)
             val layout = textMeasurer.measure(
                 label,
                 TextStyle(fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
@@ -986,17 +995,18 @@ fun shareTrendReport(
     memberName: String,
     stats: TrendStatistics,
     metric: HistoryMetric,
-    timeRange: HistoryTimeRange
+    timeRange: HistoryTimeRange,
+    unit: WeightUnit = WeightUnit.KG
 ) {
     val body = buildString {
         appendLine("【体重秤 · $memberName 的${metric.label}趋势】")
         appendLine("周期：${timeRange.label}（${stats.dateRangeText}）")
         appendLine("记录天数：${stats.distinctDays} 天")
-        appendLine("期初：${stats.earliest?.second?.let { metric.format(it) } ?: "--"}")
-        appendLine("最新：${stats.latest?.second?.let { metric.format(it) } ?: "--"}")
-        appendLine("均值：${metric.format(stats.average)}")
-        appendLine("最高：${stats.maxPoint?.second?.let { metric.format(it) } ?: "--"}")
-        appendLine("最低：${stats.minPoint?.second?.let { metric.format(it) } ?: "--"}")
+        appendLine("期初：${stats.earliest?.second?.let { metric.format(it, unit) } ?: "--"}")
+        appendLine("最新：${stats.latest?.second?.let { metric.format(it, unit) } ?: "--"}")
+        appendLine("均值：${metric.format(stats.average, unit)}")
+        appendLine("最高：${stats.maxPoint?.second?.let { metric.format(it, unit) } ?: "--"}")
+        appendLine("最低：${stats.minPoint?.second?.let { metric.format(it, unit) } ?: "--"}")
         appendLine()
         append(stats.healthTip)
     }
@@ -1022,6 +1032,7 @@ fun HistoryRecordsScreen(
     val history by viewModel.history.collectAsState()
     val members by viewModel.members.collectAsState()
     val selectedMemberId by viewModel.selectedMemberId.collectAsState()
+    val weightUnit by viewModel.weightUnit.collectAsState()
 
     LaunchedEffect(history.size, history.firstOrNull()?.measuredAtEpochMs) {
         viewModel.markRecordsAsViewed()
@@ -1043,6 +1054,7 @@ fun HistoryRecordsScreen(
         RebindMemberDialog(
             measurement = target,
             members = members,
+            unit = weightUnit,
             onSelectMember = { member ->
                 viewModel.rebindMeasurement(target, member)
                 rebindTargetMeasurement = null
@@ -1056,7 +1068,7 @@ fun HistoryRecordsScreen(
             show = true,
             title = "确认删除",
             summary = "确定要删除 ${dateFormat.format(Date(target.measuredAtEpochMs))} 的 " +
-                "${String.format(Locale.getDefault(), "%.2f", target.weightKg)} kg 记录吗？此操作无法撤销。",
+                "${WeightFormatter.formatWithUnit(target.weightKg, weightUnit)} 记录吗？此操作无法撤销。",
             onDismissRequest = { measurementToDelete = null },
             surface = {
                 Modifier
@@ -1124,7 +1136,7 @@ fun HistoryRecordsScreen(
             // 状态条：与配对页「已发现附近设备」同一组件，呼吸点持续跳动
             HyperStatusBanner(
                 text = latest?.let {
-                    "最近一次 ${String.format(Locale.getDefault(), "%.2f", it.weightKg)} kg · 共 ${filteredHistory.size} 条记录"
+                    "最近一次 ${WeightFormatter.formatWithUnit(it.weightKg, weightUnit)} · 共 ${filteredHistory.size} 条记录"
                 } ?: "还没有记录 · 完成一次称重就会出现在这里",
                 tint = if (latest == null) MiuixTheme.colorScheme.onSurfaceContainerVariant
                 else MiuixTheme.colorScheme.primary,
@@ -1189,6 +1201,7 @@ fun HistoryRecordsScreen(
                                 MeasurementCard(
                                     measurement = measurement,
                                     dateStr = dateFormat.format(Date(measurement.measuredAtEpochMs)),
+                                    unit = weightUnit,
                                     onDelete = { measurementToDelete = measurement },
                                     onNavigateToDetail = onNavigateToDetail,
                                     onRebindClick = { rebindTargetMeasurement = measurement }
@@ -1243,6 +1256,7 @@ fun SubPageHeader(
 fun MeasurementCard(
     measurement: BodyMeasurement,
     dateStr: String,
+    unit: WeightUnit = WeightUnit.KG,
     onDelete: () -> Unit,
     onNavigateToDetail: (String) -> Unit,
     onRebindClick: (() -> Unit)? = null
@@ -1305,13 +1319,13 @@ fun MeasurementCard(
 
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    text = String.format(Locale.getDefault(), "%.2f", measurement.weightKg),
+                    text = WeightFormatter.format(measurement.weightKg, unit),
                     fontSize = 30.sp,
                     fontWeight = FontWeight.Bold,
                     color = MiuixTheme.colorScheme.onSurfaceContainer
                 )
                 Text(
-                    text = " kg",
+                    text = " ${unit.label}",
                     fontSize = 13.sp,
                     color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
                     modifier = Modifier.padding(bottom = 6.dp)
@@ -1346,7 +1360,7 @@ fun MeasurementCard(
                 )
                 MiniMetric(
                     "肌肉",
-                    if (hasBia) String.format(Locale.getDefault(), "%.1fkg", measurement.muscleKg) else "--",
+                    if (hasBia) "${WeightFormatter.format(measurement.muscleKg, unit, 1)}${unit.label}" else "--",
                     Modifier.weight(1f)
                 )
             }
@@ -1407,6 +1421,7 @@ fun MeasurementDetailScreen(
     val history by viewModel.history.collectAsState()
     val members by viewModel.members.collectAsState()
     val measurement = history.find { it.id == measurementId }
+    val weightUnit by viewModel.weightUnit.collectAsState()
     var showRebindDialog by remember { mutableStateOf(false) }
     val palette = hyperPalette
     val dateFormat = remember { SimpleDateFormat("yyyy年MM月dd日 HH:mm:ss", Locale.getDefault()) }
@@ -1415,6 +1430,7 @@ fun MeasurementDetailScreen(
         RebindMemberDialog(
             measurement = measurement,
             members = members,
+            unit = weightUnit,
             onSelectMember = { member ->
                 viewModel.rebindMeasurement(measurement, member)
                 showRebindDialog = false
@@ -1473,13 +1489,13 @@ fun MeasurementDetailScreen(
                     verticalAlignment = Alignment.Bottom
                 ) {
                     Text(
-                        text = String.format(Locale.getDefault(), "%.2f", measurement.weightKg),
+                        text = WeightFormatter.format(measurement.weightKg, weightUnit),
                         fontSize = 58.sp,
                         fontWeight = FontWeight.Bold,
                         color = MiuixTheme.colorScheme.primary
                     )
                     Text(
-                        text = "kg",
+                        text = weightUnit.label,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
                         color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
@@ -1522,9 +1538,9 @@ fun MeasurementDetailScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                        DetailCell("肌肉量", if (hasBia) String.format(Locale.getDefault(), "%.1fkg", measurement.muscleKg) else "--", Modifier.weight(1f)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.MUSCLE) }
+                        DetailCell("肌肉量", if (hasBia) "${WeightFormatter.format(measurement.muscleKg, weightUnit, 1)}${weightUnit.label}" else "--", Modifier.weight(1f)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.MUSCLE) }
                         DetailCell("蛋白质", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.proteinPct) else "--", Modifier.weight(1f)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.PROTEIN) }
-                        DetailCell("骨量", if (hasBia) String.format(Locale.getDefault(), "%.1fkg", measurement.boneMassKg) else "--", Modifier.weight(1f)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.BONE) }
+                        DetailCell("骨量", if (hasBia) "${WeightFormatter.format(measurement.boneMassKg, weightUnit, 1)}${weightUnit.label}" else "--", Modifier.weight(1f)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.BONE) }
                     }
 
                     if (measurement.ageUsed > 0 || measurement.algorithmId.isNotEmpty() ||
@@ -1619,6 +1635,7 @@ private fun DetailCell(
 fun RebindMemberDialog(
     measurement: BodyMeasurement,
     members: List<FamilyMember>,
+    unit: WeightUnit = WeightUnit.KG,
     onSelectMember: (FamilyMember) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1626,7 +1643,7 @@ fun RebindMemberDialog(
     OverlayDialog(
         show = true,
         title = "重新匹配归属成员",
-        summary = "将 ${String.format(Locale.getDefault(), "%.2f", measurement.weightKg)} kg 的记录归属给指定成员，" +
+        summary = "将 ${WeightFormatter.formatWithUnit(measurement.weightKg, unit)} 的记录归属给指定成员，" +
             "系统会按其身高年龄重算全部体成分指标。",
         onDismissRequest = onDismiss,
         surface = {

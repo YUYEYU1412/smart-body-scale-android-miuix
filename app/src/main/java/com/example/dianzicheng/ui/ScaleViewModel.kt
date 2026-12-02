@@ -583,6 +583,11 @@ class ScaleViewModel(
                 bleClient.preferredModel = model
             }
         }
+        viewModelScope.launch {
+            pref.weightUnit.collect { unit ->
+                _uiState.update { it.copy(weightUnit = unit) }
+            }
+        }
     }
 
     /**

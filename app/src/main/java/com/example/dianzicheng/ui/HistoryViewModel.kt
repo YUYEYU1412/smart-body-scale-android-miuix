@@ -7,6 +7,8 @@ import com.example.dianzicheng.data.local.PreferenceManager
 import com.example.dianzicheng.data.repository.ScaleRepository
 import com.example.dianzicheng.domain.BodyMeasurement
 import com.example.dianzicheng.domain.FamilyMember
+import com.example.dianzicheng.domain.WeightFormatter
+import com.example.dianzicheng.domain.WeightUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -65,6 +67,20 @@ enum class HistoryMetric(val label: String, val unit: String) {
     }
 }
 
+/** 按用户选择的体重单位展示趋势指标（BMI / 体脂率不受影响）。 */
+fun HistoryMetric.displayUnit(unit: WeightUnit): String =
+    if (this == HistoryMetric.WEIGHT) unit.label else this.unit
+
+fun HistoryMetric.format(value: Double, unit: WeightUnit): String = when (this) {
+    HistoryMetric.WEIGHT -> WeightFormatter.formatWithUnit(value, unit)
+    HistoryMetric.BMI -> String.format(Locale.getDefault(), "%.1f", value)
+    HistoryMetric.BODY_FAT -> String.format(Locale.getDefault(), "%.1f%%", value)
+}
+
+fun HistoryMetric.formatNumberOnly(value: Double, unit: WeightUnit): String =
+    if (this == HistoryMetric.WEIGHT) WeightFormatter.format(value, unit)
+    else formatNumberOnly(value)
+
 /**
  * 测量历史与趋势页面的 ViewModel。
  *
@@ -92,6 +108,11 @@ class HistoryViewModel(
      */
     val members: StateFlow<List<FamilyMember>> = repository.getMembers()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** 体重显示单位（仅影响展示，存储与计算始终为 kg） */
+    val weightUnit: StateFlow<WeightUnit> = preferenceManager?.weightUnit
+        ?.stateIn(viewModelScope, SharingStarted.Eagerly, WeightUnit.KG)
+        ?: MutableStateFlow(WeightUnit.KG).asStateFlow()
 
     /** 当前选中的家庭成员 ID，null 表示未过滤（或全部成员） */
     private val _selectedMemberId = MutableStateFlow<String?>(null)

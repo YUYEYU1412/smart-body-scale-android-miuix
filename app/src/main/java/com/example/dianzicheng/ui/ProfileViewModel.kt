@@ -14,6 +14,7 @@ import com.example.dianzicheng.domain.BodyAlgorithmType
 import com.example.dianzicheng.domain.FamilyMember
 import com.example.dianzicheng.domain.ScaleModel
 import com.example.dianzicheng.domain.Sex
+import com.example.dianzicheng.domain.WeightUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -90,6 +91,20 @@ class ProfileViewModel(
             preferenceManager.saveSelectedBodyAlgorithm(algorithm.id)
             BodyAlgorithm.currentAlgorithm = algorithm
             AppLogger.i("ProfileVM", "已切换体成分算法为: ${algorithm.displayName} (${algorithm.id})")
+        }
+    }
+
+    // ── 体重显示单位 ──────────────────────────────────────────────────────────
+
+    /** 当前体重显示单位（来自 DataStore，默认 kg） */
+    val weightUnit: StateFlow<WeightUnit> = preferenceManager.weightUnit
+        .stateIn(viewModelScope, SharingStarted.Eagerly, WeightUnit.KG)
+
+    /** 保存体重显示单位；数据库与算法仍使用 kg */
+    fun selectWeightUnit(unit: WeightUnit) {
+        viewModelScope.launch {
+            preferenceManager.saveWeightUnit(unit)
+            AppLogger.i("ProfileVM", "已切换体重显示单位为: ${unit.label}")
         }
     }
 

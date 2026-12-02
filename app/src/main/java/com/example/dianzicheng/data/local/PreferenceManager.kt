@@ -81,6 +81,9 @@ class PreferenceManager(private val context: Context) {
     /** 上次手动选择的成员 ID（UUID 字符串）；null 表示上次使用「全员智能自动匹配」 */
     private val SELECTED_MEMBER_ID = stringPreferencesKey("selected_member_id")
 
+    /** 体重显示单位："KG" / "JIN"，默认 "KG" */
+    private val WEIGHT_UNIT = stringPreferencesKey("weight_unit")
+
     // ── 读取操作（Flow） ─────────────────────────────────────────────────────
 
     /** 是否已完成设备配对，默认 false */
@@ -156,6 +159,13 @@ class PreferenceManager(private val context: Context) {
     /** 上次手动选择的成员 ID；null 表示上次使用「全员智能自动匹配」 */
     val selectedMemberId: Flow<String?> = context.dataStore.data
         .map { preferences -> preferences[SELECTED_MEMBER_ID] }
+        .distinctUntilChanged()
+
+    /** 体重显示单位，默认 kg */
+    val weightUnit: Flow<com.example.dianzicheng.domain.WeightUnit> = context.dataStore.data
+        .map { preferences ->
+            com.example.dianzicheng.domain.WeightUnit.fromId(preferences[WEIGHT_UNIT])
+        }
         .distinctUntilChanged()
 
     // ── 写入操作（挂起函数） ─────────────────────────────────────────────────
@@ -261,6 +271,13 @@ class PreferenceManager(private val context: Context) {
             } else {
                 preferences[SELECTED_MEMBER_ID] = memberId
             }
+        }
+    }
+
+    /** 保存体重显示单位 */
+    suspend fun saveWeightUnit(unit: com.example.dianzicheng.domain.WeightUnit) {
+        context.dataStore.edit { preferences ->
+            preferences[WEIGHT_UNIT] = unit.name
         }
     }
 }

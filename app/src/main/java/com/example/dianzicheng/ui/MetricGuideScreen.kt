@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.sp
 import com.example.dianzicheng.domain.MetricCatalog
 import com.example.dianzicheng.domain.MetricKey
 import com.example.dianzicheng.domain.Sex
+import com.example.dianzicheng.domain.WeightFormatter
+import com.example.dianzicheng.domain.WeightUnit
 import com.example.dianzicheng.ui.components.HyperCard
 import com.example.dianzicheng.ui.components.HyperPageHeroHeader
 import com.example.dianzicheng.ui.theme.hyperPalette
@@ -57,16 +59,20 @@ fun MetricGuideScreen(
     weightKg: Double,
     heightCm: Double,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    unit: WeightUnit = WeightUnit.KG
 ) {
     var current by remember(initialMetric) { mutableStateOf(initialMetric) }
     val palette = hyperPalette
 
-    val ref = MetricCatalog.referenceFor(current, sex, age, weightKg, heightCm)
-    val value = values[current]
-    val evaluation = value?.let {
+    val rawRef = MetricCatalog.referenceFor(current, sex, age, weightKg, heightCm)
+    val ref = WeightFormatter.convertReference(rawRef, unit)
+    val displayUnit = WeightFormatter.displayUnit(current, unit)
+    // 评估仍按 kg 原值进行，展示值与参考区间同步换算，评级不受影响
+    val evaluation = values[current]?.let {
         MetricCatalog.evaluate(current, it, sex, age, weightKg, heightCm)
     }
+    val value = values[current]?.let { WeightFormatter.displayValue(it, current, unit) }
 
     Column(
         modifier = modifier
@@ -122,7 +128,7 @@ fun MetricGuideScreen(
         HyperCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Column {
                 Text(
-                    text = "您的${current.label}${if (ref.key.unit.isNotEmpty()) "（${ref.key.unit}）" else ""}",
+                    text = "您的${current.label}${if (displayUnit.isNotEmpty()) "（${displayUnit}）" else ""}",
                     fontSize = 14.sp,
                     color = MiuixTheme.colorScheme.onSurfaceContainerVariant
                 )
@@ -134,9 +140,9 @@ fun MetricGuideScreen(
                         fontWeight = FontWeight.Bold,
                         color = MiuixTheme.colorScheme.onSurfaceContainer
                     )
-                    if (ref.key.unit.isNotEmpty()) {
+                    if (displayUnit.isNotEmpty()) {
                         Text(
-                            text = ref.key.unit,
+                            text = displayUnit,
                             fontSize = 16.sp,
                             color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
                             modifier = Modifier.padding(bottom = 8.dp, start = 4.dp)

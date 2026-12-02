@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.runtime.Composable
@@ -74,6 +75,8 @@ import com.example.dianzicheng.domain.BodyAlgorithmType
 import com.example.dianzicheng.domain.ScaleModel
 import com.example.dianzicheng.domain.FamilyMember
 import com.example.dianzicheng.domain.Sex
+import com.example.dianzicheng.domain.WeightFormatter
+import com.example.dianzicheng.domain.WeightUnit
 import com.example.dianzicheng.ui.components.HyperCard
 import com.example.dianzicheng.ui.components.HyperEmptyState
 import com.example.dianzicheng.ui.components.HyperIconButton
@@ -124,6 +127,7 @@ fun ProfileScreen(
     val pairedDeviceName by viewModel.pairedDeviceName.collectAsState()
     val selectedBodyAlgorithm by viewModel.selectedBodyAlgorithm.collectAsState()
     val selectedScaleModel by viewModel.selectedScaleModel.collectAsState()
+    val weightUnit by viewModel.weightUnit.collectAsState()
 
     val zeppLifeSyncEnabled by viewModel.zeppLifeSyncEnabled.collectAsState()
     val zeppLifeAccount by viewModel.zeppLifeAccount.collectAsState()
@@ -170,6 +174,8 @@ fun ProfileScreen(
         onSelectBodyAlgorithm = { viewModel.selectBodyAlgorithm(it) },
         selectedScaleModel = selectedScaleModel,
         onSelectScaleModel = { viewModel.selectScaleModel(it) },
+        weightUnit = weightUnit,
+        onSelectWeightUnit = { viewModel.selectWeightUnit(it) },
         healthConnectEnabled = healthConnectEnabled,
         onToggleHealthConnect = { enabled ->
             viewModel.setHealthConnectEnabled(enabled)
@@ -253,6 +259,8 @@ fun ProfileContent(
     onSelectBodyAlgorithm: (BodyAlgorithmType) -> Unit = {},
     selectedScaleModel: ScaleModel = ScaleModel.AUTO,
     onSelectScaleModel: (ScaleModel) -> Unit = {},
+    weightUnit: WeightUnit = WeightUnit.KG,
+    onSelectWeightUnit: (WeightUnit) -> Unit = {},
     healthConnectEnabled: Boolean = false,
     onToggleHealthConnect: (Boolean) -> Unit = {},
     onRequestHealthConnectPermissions: () -> Unit = {},
@@ -336,6 +344,7 @@ fun ProfileContent(
                     members.forEach { member ->
                         MemberCard(
                             member = member,
+                            unit = weightUnit,
                             onEdit = { memberToEdit = member },
                             onDelete = { memberToDelete = member }
                         )
@@ -447,6 +456,34 @@ fun ProfileContent(
                         onClick = { showScaleModelDialog = true }
                     )
                     SettingDivider()
+                    // 体重显示单位：只影响展示，数据库与算法仍以 kg 计算
+                    GlassSelectRow(
+                        title = "体重显示单位",
+                        items = WeightUnit.entries.map { if (it == WeightUnit.KG) "kg（公斤）" else "斤（市斤）" },
+                        selectedIndex = WeightUnit.entries.indexOf(weightUnit),
+                        onSelected = { onSelectWeightUnit(WeightUnit.entries[it]) },
+                        backdrop = LocalPageBackdrop.current,
+                        summary = if (weightUnit == WeightUnit.KG) "1 kg = 2 斤，当前按公斤显示" else "当前按市斤显示",
+                        maxHeight = 260.dp,
+                        startAction = {
+                            Box(
+                                modifier = Modifier
+                                    .padding(end = 12.dp)
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(palette.accentCyan.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Scale,
+                                    contentDescription = null,
+                                    tint = palette.accentCyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    )
+                    SettingDivider()
                     // OS4 玻璃下拉：点行即在原位展开选项面板，选中后行尾数值同步
                     GlassSelectRow(
                         title = "体成分计算算法",
@@ -498,7 +535,7 @@ fun ProfileContent(
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
                         accent = palette.accentCyan,
                         title = "关于软件",
-                        summary = "版本 2.2.0 · 查看开源项目",
+                        summary = "版本 2.2.5 · 查看开源项目",
                         onClick = {
                             try {
                                 context.startActivity(
@@ -746,7 +783,7 @@ fun LoadingRing(color: Color, size: androidx.compose.ui.unit.Dp = 18.dp) {
 
 /** 成员卡片。 */
 @Composable
-fun MemberCard(member: FamilyMember, onEdit: () -> Unit = {}, onDelete: () -> Unit) {
+fun MemberCard(member: FamilyMember, unit: WeightUnit = WeightUnit.KG, onEdit: () -> Unit = {}, onDelete: () -> Unit) {
     val palette = hyperPalette
     val accent = if (member.sex == Sex.MALE) palette.accentBlue else palette.accentPurple
     HyperCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
@@ -781,7 +818,7 @@ fun MemberCard(member: FamilyMember, onEdit: () -> Unit = {}, onDelete: () -> Un
                 Text(
                     text = "${member.heightCm.toInt()} cm · " +
                         "${com.example.dianzicheng.domain.BodyAlgorithm.ageAt(member.birthDateEpochMs)} 岁" +
-                        if (member.referenceWeightKg > 0) " · 参考 ${String.format(Locale.getDefault(), "%.1f", member.referenceWeightKg)} kg" else "",
+                        if (member.referenceWeightKg > 0) " · 参考 ${WeightFormatter.format(member.referenceWeightKg, unit, 1)} ${unit.label}" else "",
                     fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.onSurfaceContainerVariant
                 )
