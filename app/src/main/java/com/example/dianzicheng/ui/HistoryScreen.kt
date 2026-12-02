@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.ArrowBackIos
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Person
@@ -1041,6 +1043,10 @@ fun HistoryRecordsScreen(
     val dateFormat = remember { SimpleDateFormat("MM月dd日 HH:mm", Locale.getDefault()) }
     var measurementToDelete by remember { mutableStateOf<BodyMeasurement?>(null) }
     var rebindTargetMeasurement by remember { mutableStateOf<BodyMeasurement?>(null) }
+    // 记录明细多选：selectionMode 开启后整卡点击变为勾选，删除入口改为批量删除
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBatchDeleteConfirm by remember { mutableStateOf(false) }
 
     val filteredHistory = remember(history, selectedMemberId, members) {
         if (selectedMemberId == null || members.size <= 1) {
@@ -1048,6 +1054,12 @@ fun HistoryRecordsScreen(
         } else {
             history.filter { it.memberId == selectedMemberId || it.memberId == null }
         }
+    }
+
+    // 切换成员筛选或记录被删除后，把已失效的勾选清掉，避免「删了不在列表里的记录」
+    LaunchedEffect(filteredHistory) {
+        val validIds = filteredHistory.map { it.id }.toSet()
+        selectedIds = selectedIds.intersect(validIds)
     }
 
     rebindTargetMeasurement?.let { target ->
@@ -1104,6 +1116,49 @@ fun HistoryRecordsScreen(
         }
     }
 
+    if (showBatchDeleteConfirm) {
+        val count = selectedIds.size
+        OverlayDialog(
+            show = true,
+            title = "删除选中记录",
+            summary = "确定要删除选中的 $count 条记录吗？此操作无法撤销。",
+            onDismissRequest = { showBatchDeleteConfirm = false },
+            surface = {
+                Modifier
+                    .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                    .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+            }
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = { showBatchDeleteConfirm = false },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
+                ) {
+                    Text("取消", fontSize = 16.sp)
+                }
+                Button(
+                    onClick = {
+                        viewModel.deleteMeasurements(filteredHistory.filter { it.id in selectedIds })
+                        showBatchDeleteConfirm = false
+                        selectedIds = emptySet()
+                        selectionMode = false
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        color = hyperPalette.accentRed,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("删除 $count 条", fontSize = 16.sp)
+                }
+            }
+        }
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         val latest = filteredHistory.firstOrNull()
         val filterLabel = if (selectedMemberId == null || members.size <= 1) {
@@ -1125,7 +1180,16 @@ fun HistoryRecordsScreen(
             subtitle = if (latest == null) "还没有测量记录"
             else "共 ${filteredHistory.size} 条记录 · $filterLabel",
             heroKey = HeroKeys.RECORDS,
-            onBack = onNavigateBack
+            onBack = onNavigateBack,
+            actions = {
+                HyperPill(
+                    text = if (selectionMode) "取消" else "多选",
+                    onClick = {
+                        selectionMode = !selectionMode
+                        selectedIds = emptySet()
+                    }
+                )
+            }
         )
 
         Column(
@@ -1179,6 +1243,35 @@ fun HistoryRecordsScreen(
 
             Spacer(Modifier.height(6.dp))
 
+            if (selectionMode && filteredHistory.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HyperPill(
+                        text = if (selectedIds.size == filteredHistory.size) "取消全选" else "全选",
+                        onClick = {
+                            selectedIds = if (selectedIds.size == filteredHistory.size) {
+                                emptySet()
+                            } else {
+                                filteredHistory.map { it.id }.toSet()
+                            }
+                        }
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (selectedIds.isNotEmpty()) {
+                        HyperPill(
+                            text = "删除 ${selectedIds.size} 条",
+                            contentColor = hyperPalette.accentRed,
+                            containerColor = hyperPalette.accentRed.copy(alpha = 0.12f),
+                            onClick = { showBatchDeleteConfirm = true }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+
             if (filteredHistory.isEmpty()) {
                 HyperHeroEmptyState(
                     icon = Icons.Rounded.ReceiptLong,
@@ -1204,7 +1297,16 @@ fun HistoryRecordsScreen(
                                     unit = weightUnit,
                                     onDelete = { measurementToDelete = measurement },
                                     onNavigateToDetail = onNavigateToDetail,
-                                    onRebindClick = { rebindTargetMeasurement = measurement }
+                                    onRebindClick = if (selectionMode) null else ({ rebindTargetMeasurement = measurement }),
+                                    selectionMode = selectionMode,
+                                    selected = measurement.id in selectedIds,
+                                    onToggleSelect = {
+                                        selectedIds = if (measurement.id in selectedIds) {
+                                            selectedIds - measurement.id
+                                        } else {
+                                            selectedIds + measurement.id
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -1259,7 +1361,10 @@ fun MeasurementCard(
     unit: WeightUnit = WeightUnit.KG,
     onDelete: () -> Unit,
     onNavigateToDetail: (String) -> Unit,
-    onRebindClick: (() -> Unit)? = null
+    onRebindClick: (() -> Unit)? = null,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelect: () -> Unit = {}
 ) {
     val palette = hyperPalette
     val hasBia = measurement.impedanceOhm > 0.0 && measurement.bodyFatPct > 0.0
@@ -1269,8 +1374,10 @@ fun MeasurementCard(
     // 42dp 图标块 + 主副标题 + 右上操作 + 底部整宽按钮，卡片本身不再响应点击
     HyperCard(
         modifier = Modifier.fillMaxWidth(),
-        // 整卡也可点：按钮是主入口，但手指落在卡片空白处时同样应该进详情
-        onClick = { onNavigateToDetail(measurement.id) }
+        // 多选模式下整卡点击变为勾选，否则进详情
+        onClick = {
+            if (selectionMode) onToggleSelect() else onNavigateToDetail(measurement.id)
+        }
     ) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1305,14 +1412,41 @@ fun MeasurementCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                HyperIconButton(
-                    icon = Icons.Rounded.Delete,
-                    contentDescription = "删除",
-                    size = 36.dp,
-                    iconSize = 18.dp,
-                    background = Color.Transparent,
-                    onClick = onDelete
-                )
+                if (selectionMode) {
+                    // 多选态：用勾选圆点替代单条删除按钮，整卡点击都会切换选中
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) MiuixTheme.colorScheme.primary else Color.Transparent)
+                            .then(
+                                if (selected) Modifier else Modifier.border(
+                                    1.5.dp,
+                                    MiuixTheme.colorScheme.outline,
+                                    CircleShape
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "已选中",
+                                tint = MiuixTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                } else {
+                    HyperIconButton(
+                        icon = Icons.Rounded.Delete,
+                        contentDescription = "删除",
+                        size = 36.dp,
+                        iconSize = 18.dp,
+                        background = Color.Transparent,
+                        onClick = onDelete
+                    )
+                }
             }
 
             Spacer(Modifier.height(10.dp))

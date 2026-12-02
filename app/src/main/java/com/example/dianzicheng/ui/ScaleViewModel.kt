@@ -173,11 +173,10 @@ class ScaleViewModel(
          * 实测阿福秤阻抗约在体重稳定后 6~7 秒才到达（官方三段式「体脂测量」阶段），
          * 故设为 10 秒留足余量，避免「先降级保存、阻抗又到达再覆盖」的闪烁。
          */
-        // 阿福秤从「锁定包无阻抗」到输出真实阻抗的延迟波动很大且会递增：
-        // 实测连续称重分别为 6s / 12.2s / 15s。窗口必须覆盖最慢的一次，
-        // 否则会先按仅体重存、界面先显示完成态，晚到的阻抗只能补写，观感像「没测到体脂」。
-        // 取 18s（15s + 3s 余量）；下秤兜底路径独立于本窗口，用户下秤仍即刻保存。
-        private const val WAIT_IMPEDANCE_TIMEOUT_MS = 18000L
+        // 恢复 2.2.5 的即时落库后，本窗口只用于「秤没发锁定包」的兜底路径。
+        // 锁定包到达即按仅体重保存，晚到 6~15s 的真实阻抗由延迟补写覆盖，
+        // 所以这里不需要再等 18 秒；下秤兜底路径独立于本窗口。
+        private const val WAIT_IMPEDANCE_TIMEOUT_MS = 10000L
 
         /**
          * 用户丢弃确认后，屏蔽秤端重发数据的上限时长（毫秒）。
@@ -838,15 +837,21 @@ class ScaleViewModel(
                 explicitWeight = weight
             )
         } else {
-            // 锁定包阻抗为 0（ADC 全 0：只称体重 / 赤脚接触尚未完成）：
-            // 不能立即落库、也不能关闭提交闸门，否则后面到达的真实阻抗无法写入。
-            // 进入「体脂测量」阶段等待阻抗流；超过 WAIT_IMPEDANCE_TIMEOUT_MS 仍无阻抗，
-            // 再降级为「仅体重」保存，避免记录悬空。
-            // 配合校准分支的滑动重置（从最后一次体重变化计时）+ 延迟阻抗补写兜底，
-            // 保证连续称重时晚到 6~15s 的阻抗也能写入完整体脂记录。
-            _uiState.update { it.copy(weightStable = true, measurementStage = 1) }
-            AppLogger.i(TAG, "锁定包无阻抗，进入体脂测量阶段等待真实阻抗: ${String.format("%.2f", weight)}kg, sessionId=${sessionId.take(8)}")
-            scheduleImpedanceFallback(sessionId, weight)
+            // 锁定包阻抗为 0（ADC 全 0：只称体重 / 赤脚接触未完成）：
+            // 恢复 v2.2.5 的修复——锁定包即代表本次测量结束，立即按「仅体重」落库，
+            // 不再让「体脂测量」进度条空转等待 18 秒。
+            // 后续真实阻抗若晚到，阻抗流 / 重发锁定包里的延迟补写会用同一 sessionId
+            // 覆盖成完整体脂记录，所以立即保存不会丢掉体脂数据。
+            lockedCommitInitiated = true
+            _uiState.update { it.copy(weightStable = true, measurementStage = 2) }
+            AppLogger.i(TAG, "锁定包无阻抗，立即按仅体重落库（恢复 2.2.5 行为）: ${String.format("%.2f", weight)}kg, sessionId=${sessionId.take(8)}")
+            processMeasurement(
+                sessionId = sessionId,
+                timestamp = getSessionTimestamp(),
+                commitToDb = true,
+                explicitImpedance = 0.0,
+                explicitWeight = weight
+            )
         }
     }
 

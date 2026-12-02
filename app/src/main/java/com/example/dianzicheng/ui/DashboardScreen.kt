@@ -59,8 +59,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -75,7 +78,6 @@ import com.example.dianzicheng.domain.Sex
 import com.example.dianzicheng.domain.WeightFormatter
 import com.example.dianzicheng.domain.WeightUnit
 import com.example.dianzicheng.ui.components.HyperCard
-import com.example.dianzicheng.ui.components.HyperEmptyState
 import com.example.dianzicheng.ui.components.HyperIconButton
 import com.example.dianzicheng.ui.components.HyperPageHeader
 import com.example.dianzicheng.ui.components.LocalGlassMenuHost
@@ -190,11 +192,19 @@ fun DashboardContent(
     }
 
     val hasResult = uiState.currentMeasurement != null
-    Box(modifier = modifier.fillMaxSize()) {
+    // 实测根容器高度（含状态栏区域），供 WeightHero 把数字精确放到屏幕垂直中心
+    var rootHeightPx by remember { mutableStateOf(0f) }
+    val scrollState = rememberScrollState()
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { rootHeightPx = it.size.height.toFloat() }
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            // 未测量时整页固定不可滑动；出结果后内容变长才允许滚动查看完整报告
+            .then(if (hasResult) Modifier.verticalScroll(scrollState) else Modifier)
             .padding(bottom = if (hasResult) 120.dp else 200.dp)
     ) {
         HyperPageHeader(
@@ -287,7 +297,8 @@ fun DashboardContent(
                     uiState.currentMeasurement?.let { it.impedanceOhm <= 0.0 } ?: false
                 },
                 unit = uiState.weightUnit,
-                refreshSpeed = uiState.refreshSpeed
+                refreshSpeed = uiState.refreshSpeed,
+                rootHeightPx = rootHeightPx
             )
 
             AnimatedVisibility(
@@ -487,7 +498,8 @@ private fun WeightHero(
     measurementStage: Int = 0,
     bodyFatFailed: Boolean = false,
     unit: WeightUnit = WeightUnit.KG,
-    refreshSpeed: RefreshSpeed = RefreshSpeed.NORMAL
+    refreshSpeed: RefreshSpeed = RefreshSpeed.NORMAL,
+    rootHeightPx: Float = 0f
 ) {
     val palette = hyperPalette
     val transition = rememberInfiniteTransition(label = "weightAura")
@@ -555,11 +567,31 @@ private fun WeightHero(
         animationSpec = motionDp,
         label = "heroHeight"
     )
+    // 待测量态：数字精确落在屏幕垂直中心。测量 hero 顶部与根容器高度，
+    // 用「屏幕中线 - hero 中线」反推位移；hero 顶部不受位移影响，不会形成反馈环。
+    // 出结果态：回到顶部收拢位置，让结果卡片展开，形成向上移动的连续动画。
+    var heroTopPx by remember { mutableStateOf(0f) }
+    val density = LocalDensity.current
+    val idleCenterShift = if (rootHeightPx > 0f && heroTopPx > 0f) {
+        val heroCenterPx = heroTopPx + with(density) { expandedHeroHeight.toPx() } / 2f
+        with(density) { (rootHeightPx / 2f - heroCenterPx).toDp() }
+    } else {
+        0.dp
+    }
     val contentShiftY by animateDpAsState(
-        targetValue = if (isCompact) (-14).dp else 24.dp,
+        targetValue = if (isCompact) (-14).dp else idleCenterShift,
         animationSpec = motionDp,
         label = "heroShiftY"
     )
+    // 光晕/细环按「数字字形」的实测中心对齐，而不是 Row 包围盒中心：
+    // 单位文字比数字小且底部有 padding，Row 中心会比数字视觉中心偏低。
+    var digitCenterPx by remember { mutableStateOf(0f) }
+    val auraShift = if (digitCenterPx > 0f && heroTopPx > 0f) {
+        val heroCenterRootPx = heroTopPx + with(density) { heroHeight.toPx() } / 2f
+        with(density) { (digitCenterPx - heroCenterRootPx).toDp() }
+    } else {
+        contentShiftY
+    }
     // 字号/光晕/细环一起做尺寸过渡，出结果时是「整体收拢上移」，不是尺寸硬跳
     val fontSize by animateFloatAsState(
         targetValue = if (isCompact) 64f else 82f,
@@ -587,7 +619,8 @@ private fun WeightHero(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(heroHeight),
+            .height(heroHeight)
+            .onGloballyPositioned { heroTopPx = it.positionInRoot().y },
         contentAlignment = Alignment.Center
     ) {
         // 外圈光晕：与数字行共用 contentShiftY 偏移，
@@ -595,7 +628,7 @@ private fun WeightHero(
         Box(
             modifier = Modifier
                 .size(auraSize)
-                .offset(y = contentShiftY)
+                .offset(y = auraShift)
                 .graphicsLayer {
                     scaleX = auraScale
                     scaleY = auraScale
@@ -615,7 +648,7 @@ private fun WeightHero(
         Box(
             modifier = Modifier
                 .size(ringSize)
-                .offset(y = contentShiftY)
+                .offset(y = auraShift)
                 .clip(CircleShape)
                 .background(Color.Transparent)
         )
@@ -630,7 +663,10 @@ private fun WeightHero(
                 fontSize = fontSize.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (weight > 0) MiuixTheme.colorScheme.onBackground
-                else MiuixTheme.colorScheme.onSurfaceContainerVariant.copy(alpha = 0.45f)
+                else MiuixTheme.colorScheme.onSurfaceContainerVariant.copy(alpha = 0.45f),
+                modifier = Modifier.onGloballyPositioned {
+                    digitCenterPx = it.positionInRoot().y + it.size.height / 2f
+                }
             )
             Text(
                 text = unit.label,
@@ -947,12 +983,39 @@ private fun ActionArea(
     when {
         !uiState.isDeviceRemembered -> {
             HyperCard(modifier = Modifier.fillMaxWidth()) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    HyperEmptyState(
-                        title = "还未绑定体脂秤",
-                        description = "绑定后 App 只会连接这台秤，避免误连邻居家的设备",
-                        icon = Icons.Rounded.Bluetooth
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    // 未绑定卡片压在数字区上方，这里用紧凑排版留出「请赤脚站上秤面」的空间
+                    modifier = Modifier.padding(vertical = 8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(hyperPalette.trackBackground),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bluetooth,
+                            contentDescription = null,
+                            tint = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "还未绑定体脂秤",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurfaceContainer
                     )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "绑定后 App 只会连接这台秤，避免误连邻居家的设备",
+                        fontSize = 12.5.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                    )
+                    Spacer(Modifier.height(14.dp))
                     Button(
                         onClick = onNavigateToPairing,
                         modifier = Modifier

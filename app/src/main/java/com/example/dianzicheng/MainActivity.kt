@@ -1,6 +1,7 @@
 package com.example.dianzicheng
 
 import android.Manifest
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -111,7 +112,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        
+        // 全局强制竖屏：包括从 Health Connect 权限说明入口（activity-alias）启动时也保持锁定
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+
         database = Room.databaseBuilder(
             applicationContext,
             AppDatabase::class.java, "scale-db"

@@ -279,4 +279,39 @@ class HistoryViewModel(
             }
         }
     }
+
+    /**
+     * 批量删除测量记录（记录明细页多选删除）。
+     * 本地数据库逐条删除后，若开启 Health Connect 同步则逐条删除远端记录；
+     * 单条失败不影响其它记录，避免一条坏数据卡住整批删除。
+     */
+    fun deleteMeasurements(measurements: List<BodyMeasurement>) {
+        if (measurements.isEmpty()) return
+        viewModelScope.launch {
+            measurements.forEach { measurement ->
+                try {
+                    repository.deleteMeasurement(measurement)
+                } catch (e: Exception) {
+                    android.util.Log.e("HistoryViewModel", "批量删除本地记录失败: ${measurement.id}", e)
+                }
+            }
+
+            val prefs = preferenceManager ?: return@launch
+            val hc = healthConnectManager ?: return@launch
+            try {
+                val enabled = prefs.healthConnectEnabled.first()
+                if (enabled && hc.hasWritePermissions()) {
+                    measurements.forEach { measurement ->
+                        try {
+                            hc.deleteMeasurement(measurement)
+                        } catch (e: Exception) {
+                            android.util.Log.e("HistoryViewModel", "批量删除 Health Connect 记录失败: ${measurement.id}", e)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("HistoryViewModel", "Health Connect batch delete sync failed", e)
+            }
+        }
+    }
 }

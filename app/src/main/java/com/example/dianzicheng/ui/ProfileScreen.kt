@@ -538,7 +538,7 @@ fun ProfileContent(
                         selectedIndex = WeightUnit.entries.indexOf(weightUnit),
                         onSelected = { onSelectWeightUnit(WeightUnit.entries[it]) },
                         backdrop = LocalPageBackdrop.current,
-                        summary = if (weightUnit == WeightUnit.KG) "1 kg = 2 斤，当前按公斤显示" else "当前按市斤显示",
+                        summary = if (weightUnit == WeightUnit.KG) "当前按公斤显示" else "当前按市斤显示",
                         maxHeight = 260.dp,
                         startAction = {
                             Box(
