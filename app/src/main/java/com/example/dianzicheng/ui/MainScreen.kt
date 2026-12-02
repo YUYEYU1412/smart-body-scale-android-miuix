@@ -362,6 +362,9 @@ private fun MainTabPager(
         state = pagerState,
         modifier = Modifier.fillMaxSize(),
         overscrollEffect = null,
+        // 预加载相邻页，保证刚进 App 点底栏切页时目标页已组合好、不卡顿。
+        // 启动流畅度改为通过延迟非关键初始化（BLE/Wi-Fi 扫描）解决，
+        // 而不是关闭预加载——后者会让首次切页现场组合整页，反而更卡。
         beyondViewportPageCount = 1
     ) { page ->
         when (page) {

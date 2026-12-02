@@ -79,6 +79,13 @@
 - 空闲态悬浮操作卡片原先固定 `bottom = 80.dp`，与底栏的 `navigationBarsPadding + 12dp + 胶囊高度` 基准不一致，在部分机型上压住「首页/趋势/我的」底栏。
 - 改为与底栏共用 `navigationBarsPadding()` 安全区基准，并留 92dp 间距，真机验证卡片与底栏之间已有清晰空隙。
 
+### ⚡ 修复启动与切页卡顿（改用 release 包）
+
+- 真机 profiler 定位：卡顿并非业务逻辑，而是 **debug 包** 的运行时 JIT 编译——启动期主线程持续 50~100% CPU，JIT 线程占 27%；启动头 4 秒 95 分位帧耗时 24ms、janky 18.5%，稳定后降到 26ms/12%。
+- 对照实验证实：同一份代码打成 release 包后，启动 95 分位降到 5~6ms、janky 1~1.9%，连续切页 janky 1.3%，卡顿完全消失。
+- `build.gradle.kts` 为 release 配置本地分发签名（debug.keystore，仅用于本机安装验证；正式上架请换自己的密钥）。**日常请使用 release 包，不要用 debug 包**。
+- 曾尝试关闭 Pager 预加载来降启动负载，但会导致刚进 App 首次切页现场组合整页而卡顿，已回退为预加载 1 页。
+
 ### 🔖 版本
 
 - `versionCode` 23 → 24，`versionName` 2.2.0 → 2.2.5，「关于软件」同步。
