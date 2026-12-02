@@ -267,6 +267,9 @@ fun DashboardContent(
                 isCompact = uiState.currentMeasurement != null,
                 impedanceOhm = uiState.impedanceOhm,
                 measurementStage = uiState.measurementStage,
+                // 体脂测量是否失败：已有保存结果但未测出阻抗（赤脚未踩/接触不良时被跳过）。
+                // 用已保存记录的阻抗判断，避免实时阻抗在会话重置后被清零导致误判。
+                bodyFatFailed = uiState.currentMeasurement?.let { it.impedanceOhm <= 0.0 } ?: false,
                 unit = uiState.weightUnit
             )
 
@@ -449,6 +452,7 @@ private fun WeightHero(
     isCompact: Boolean,
     impedanceOhm: Double = 0.0,
     measurementStage: Int = 0,
+    bodyFatFailed: Boolean = false,
     unit: WeightUnit = WeightUnit.KG
 ) {
     val palette = hyperPalette
@@ -539,7 +543,7 @@ private fun WeightHero(
                 color = if (stage == 2) palette.accentGreen else MiuixTheme.colorScheme.onSurfaceContainerVariant
             )
             Spacer(Modifier.height(10.dp))
-            MeasurementProgressBar(stage = stage)
+            MeasurementProgressBar(stage = stage, bodyFatFailed = bodyFatFailed)
         }
     }
 }
@@ -549,9 +553,10 @@ private fun WeightHero(
  * Miuix 风格：整体居中、宽度收敛，节点小巧圆润，颜色遵循主题语义色。
  *
  * @param stage 当前阶段：0=体重测量，1=体脂测量，2=测量完成。
+ * @param bodyFatFailed 测量已完成但本次未测出阻抗（体脂测量失败）：中间「体脂测量」节点置灰。
  */
 @Composable
-private fun MeasurementProgressBar(stage: Int) {
+private fun MeasurementProgressBar(stage: Int, bodyFatFailed: Boolean = false) {
     val palette = hyperPalette
     val primary = MiuixTheme.colorScheme.primary
     val onSurface = MiuixTheme.colorScheme.onSurfaceContainerVariant
@@ -582,6 +587,9 @@ private fun MeasurementProgressBar(stage: Int) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             labels.forEachIndexed { index, _ ->
+                // 体脂测量失败：测量已完成（stage=2）但本次未测出阻抗，
+                // 只把中间的「体脂测量」节点置灰，体重与测量完成两点保持正常。
+                val bodyFatNodeFailed = bodyFatFailed && stage >= 2 && index == 1
                 val isDone = index < stage || stage >= labels.size - 1
                 val isActive = index == stage && stage < labels.size - 1
                 // 节点圆点（Miuix 风格：小圆点，进行中略大且带光晕）
@@ -591,6 +599,7 @@ private fun MeasurementProgressBar(stage: Int) {
                         .clip(CircleShape)
                         .background(
                             when {
+                                bodyFatNodeFailed -> onSurface.copy(alpha = 0.25f) // 失败：灰色
                                 isActive -> primary.copy(alpha = pulseAlpha)
                                 isDone -> primary
                                 else -> onSurface.copy(alpha = 0.25f)
@@ -606,8 +615,12 @@ private fun MeasurementProgressBar(stage: Int) {
                             .padding(horizontal = 6.dp)
                             .clip(RoundedCornerShape(1.dp))
                             .background(
-                                if (index < stage) primary.copy(alpha = 0.85f)
-                                else onSurface.copy(alpha = 0.20f)
+                                when {
+                                    // 体脂失败时，体脂节点两侧的连接线也置灰
+                                    bodyFatFailed && stage >= 2 && index in 0..1 -> onSurface.copy(alpha = 0.20f)
+                                    index < stage -> primary.copy(alpha = 0.85f)
+                                    else -> onSurface.copy(alpha = 0.20f)
+                                }
                             )
                     )
                 }
@@ -623,11 +636,13 @@ private fun MeasurementProgressBar(stage: Int) {
             labels.forEachIndexed { index, label ->
                 val isActive = index == stage && stage < labels.size - 1
                 val isDone = index <= stage
+                val bodyFatNodeFailed = bodyFatFailed && stage >= 2 && index == 1
                 Text(
                     text = label,
                     fontSize = 11.sp,
                     fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
                     color = when {
+                        bodyFatNodeFailed -> onSurface.copy(alpha = 0.45f) // 失败标签置灰
                         isActive -> primary
                         isDone -> onSurface
                         else -> onSurface.copy(alpha = 0.45f)
