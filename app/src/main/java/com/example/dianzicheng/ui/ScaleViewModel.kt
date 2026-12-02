@@ -106,6 +106,15 @@ class ScaleViewModel(
      */
     private var sessionCommitted = false
 
+    /**
+     * 当前会话是否已由「测量完成锁定包」触发落库。
+     * 锁定包和阻抗流可能来自同一帧，此标记确保只提交一次。
+     */
+    private var lockedCommitInitiated = false
+
+    /** 已处理的锁定包序号，避免 StateFlow 重放或同一帧重复触发 */
+    private var lastHandledLockedSequence = 0L
+
     /** 本次上秤时刻（体重首次 ≥3.0kg），用于下秤时计算在秤时长 */
     private var stepOnTimeMs = 0L
 
@@ -153,6 +162,9 @@ class ScaleViewModel(
          * 避免阿福秤「保持最终体重显示」阶段（约 5~7 秒）拖延记录时间。
          */
         private const val STABLE_HOLD_REQUIRED_MS = 1500L
+
+        /** 锁定包体重与当前会话锁定体重的允许偏差：超出则视为另一轮测量 */
+        private const val LOCKED_WEIGHT_TOLERANCE_KG = 0.5
 
         /**
          * 体重稳定后等待真实阻抗（D6 帧）的最长时长（毫秒）。
@@ -250,6 +262,7 @@ class ScaleViewModel(
         currentLockedWeightKg = 0.0
         lastLockedChangeMs = 0L
         sessionCommitted = false
+        lockedCommitInitiated = false
         sessionInterrupted = true
         stableCommitJob?.cancel()
         // 清空可能残留的差值确认挂起状态
@@ -334,6 +347,7 @@ class ScaleViewModel(
                         activeSessionId = null
                         lastLockedSessionId = null
                         sessionCommitted = false
+                        lockedCommitInitiated = false
                         _uiState.update { it.copy(currentMeasurement = null) }
                     }
                 } else if (weight <= 0.0) {
@@ -372,6 +386,7 @@ class ScaleViewModel(
                     activeSessionId = null
                     hasAlertedForCurrentSession = false
                     sessionInterrupted = true
+                    lockedCommitInitiated = false
                     stepOnTimeMs = 0L
                     lastWeightZeroMs = System.currentTimeMillis()
                     // 阻抗可能延迟到达：保留 lastLockedSessionId 3 秒补写窗口，
@@ -432,8 +447,10 @@ class ScaleViewModel(
                             lastLockedSessionId = newSessionId
                             activeSessionTimestamp = System.currentTimeMillis()
                             sessionInterrupted = false
-                            sessionCommitted = false
-                            // 【修复】锁定时仅更新内存/展示，不立即写库；待稳定保持足够时长后自动提交
+                          sessionInterrupted = false
+                        sessionCommitted = false
+                        lockedCommitInitiated = false
+                        // 【修复】锁定时仅更新内存/展示，不立即写库；待稳定保持足够时长后自动提交
                             processMeasurement(
                                 sessionId = newSessionId,
                                 timestamp = activeSessionTimestamp,
@@ -474,12 +491,17 @@ class ScaleViewModel(
                 // （实时体重为 0 表示已下秤，属于延迟阻抗补写，放行）
                 val liveWeight = bleClient.weight.value
                 val lockStillValid = liveWeight <= 0.0 || liveWeight <= currentLockedWeightKg + SUPERSEDE_THRESHOLD_KG
-                if (imp > 0.0 && sessionId != null && currentLockedWeightKg >= 3.0 && lockStillValid) {
+                // 锁定包已负责落库时不再重复提交；阻抗流只负责更新展示值与后续补写场景
+                if (imp > 0.0 && sessionId != null && currentLockedWeightKg >= 3.0 &&
+                    lockStillValid && !lockedCommitInitiated
+                ) {
                     AppLogger.i(TAG, "收到阻抗数据: ${imp.toInt()} Ω，更新记录 sessionId=${sessionId.take(8)}")
                     // 阻抗到达：真实体脂数据到齐，进入「测量完成」阶段，并用真实阻抗覆盖保存。
                     waitImpedanceJob?.cancel()
                     waitImpedanceJob = null
                     _uiState.update { it.copy(measurementStage = 2) }
+                    // 与锁定包共用提交闸门，避免同一帧既走阻抗流又走锁定流导致重复落库
+                    lockedCommitInitiated = true
                     processMeasurement(
                         sessionId = sessionId,
                         timestamp = getSessionTimestamp(),
@@ -487,6 +509,17 @@ class ScaleViewModel(
                         explicitImpedance = imp
                     )
                 }
+            }
+        }
+
+        // ── 测量完成锁定包（AFU 0x02/D6）──────────────────────────────────────
+        // 借鉴 afu-scale-flutter：秤端锁定包到达即落库，不再等用户下秤/超时。
+        viewModelScope.launch {
+            bleClient.lockedMeasurement.collect { locked ->
+                if (locked == null || locked.weightKg < 3.0) return@collect
+                if (locked.sequence <= lastHandledLockedSequence) return@collect
+                lastHandledLockedSequence = locked.sequence
+                handleLockedMeasurement(locked)
             }
         }
 
@@ -569,6 +602,64 @@ class ScaleViewModel(
     /** 直接连接指定 MAC 地址的设备（跳过扫描步骤，用于已知设备快速重连） */
     fun connectToMac(mac: String) {
         bleClient.connectMac(mac)
+    }
+
+    /**
+     * 处理秤端「测量完成」锁定包（AFU 0x02/D6）。
+     *
+     * 与 afu-scale-flutter 一致：锁定包是秤端给出的最终结果信号，
+     * 此时体重与双路 ADC 已经确定。收到就立即落库：
+     * - 有有效阻抗 → 保存体重 + 体成分；
+     * - ADC 全 0（穿袜 / 只称体重）→ 直接保存体重，不再等下秤或超时。
+     *
+     * 下秤路径仍保留为兜底：若秤没发锁定包就下秤，仍按原逻辑保存。
+     */
+    private fun handleLockedMeasurement(locked: BleScaleClient.LockedMeasurement) {
+        val weight = locked.weightKg
+        val liveWeight = bleClient.weight.value
+        // 实时体重已远超锁定值时，该锁定是体重爬升过程中的过早误报，不能落库
+        if (liveWeight > 0.0 && liveWeight > weight + SUPERSEDE_THRESHOLD_KG) {
+            AppLogger.i(TAG, "锁定包体重 ${String.format("%.2f", weight)}kg 已被引擎实时值 ${String.format("%.2f", liveWeight)}kg 超越，判定为过早锁定，丢弃")
+            return
+        }
+
+        if (sessionCommitted || pendingSaveMeasurement != null || lockedCommitInitiated) {
+            // 重复广播的锁定包（秤端约每 1.5s 重发一次）、已确认会话，
+            // 或同一帧的阻抗流已抢先提交：只推进完成阶段，不重复落库
+            _uiState.update { it.copy(measurementStage = 2) }
+            return
+        }
+
+        var sessionId = activeSessionId
+        if (sessionId == null) {
+            // 没有先前的稳定会话（例如刚连接就完成一次测量）：以锁定包开启新会话
+            sessionId = java.util.UUID.randomUUID().toString()
+            activeSessionId = sessionId
+            lastLockedSessionId = sessionId
+            activeSessionTimestamp = System.currentTimeMillis()
+            stepOnTimeMs = System.currentTimeMillis()
+            sessionInterrupted = false
+            hasAlertedForCurrentSession = false
+            lockedCommitInitiated = false
+            AppLogger.i(TAG, "锁定包直达：创建新会话 sessionId=${sessionId.take(8)}")
+        }
+
+        currentLockedWeightKg = weight
+        lastLockedChangeMs = System.currentTimeMillis()
+        stableCommitJob?.cancel()
+        waitImpedanceJob?.cancel()
+        clearSessionJob?.cancel()
+        lockedCommitInitiated = true
+        _uiState.update { it.copy(weightStable = true, measurementStage = 2) }
+
+        AppLogger.i(TAG, "收到测量完成锁定包，立即落库: ${String.format("%.2f", weight)}kg, 阻抗=${locked.impedanceOhm?.toInt() ?: 0}Ω, sessionId=${sessionId.take(8)}")
+        processMeasurement(
+            sessionId = sessionId,
+            timestamp = getSessionTimestamp(),
+            commitToDb = true,
+            explicitImpedance = locked.impedanceOhm ?: 0.0,
+            explicitWeight = weight
+        )
     }
 
     /**
@@ -1027,6 +1118,7 @@ class ScaleViewModel(
         currentLockedWeightKg = 0.0
         sessionInterrupted = false
         sessionCommitted = false
+        lockedCommitInitiated = false
         stepOnTimeMs = 0L
         lastWeightZeroMs = 0L
         pendingSaveMeasurement = null

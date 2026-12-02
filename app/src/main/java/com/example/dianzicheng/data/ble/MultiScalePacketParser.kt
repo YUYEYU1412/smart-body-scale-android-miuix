@@ -41,13 +41,16 @@ object MultiScalePacketParser {
      * @property weightKg      体重数值（千克，kg）
      * @property isStable      是否已稳定锁定
      * @property impedanceOhm  体内阻抗数值（欧姆，Ω），为 null 表示未测出或不支持
+     * @property isFinalLocked 是否为秤端「测量完成」锁定包（AFU 0x02/D6 帧）。
+     *                         收到该帧即可落库，无需再等用户下秤。
      * @property protocolName  命中并解析的协议名称（用于日志标记与诊断）
      */
     data class ParsedScaleData(
         val weightKg: Double,
         val isStable: Boolean,
         val impedanceOhm: Double? = null,
-        val protocolName: String
+        val protocolName: String,
+        val isFinalLocked: Boolean = false
     )
 
     /**
@@ -518,11 +521,15 @@ object MultiScalePacketParser {
         // 普通实时/锁定帧（opcode=0xD5）中 offset+8/9 的 0x05 0x40 是固定占位常量（=1344Ω），并非真实阻抗。
         val impPacket = AFUPacketParser.parseImpedancePacket(data)
         if (impPacket != null && impPacket.weightKg > 0.0) {
+            // byte[2]=0x02 / byte[18]=0xD6 是秤端「测量完成」锁定包：
+            // 体重与两路 ADC 在此时已最终确定，即使 ADC 全 0（穿袜/只称体重）也应立即保存体重，
+            // 不再等用户下秤（与 afu-scale-flutter 的 0x02 锁定包状态机一致）。
             return ParsedScaleData(
                 weightKg = impPacket.weightKg,
                 isStable = true,
                 impedanceOhm = impPacket.impedanceOhm,
-                protocolName = "AFU(阻抗包)"
+                protocolName = "AFU(阻抗包)",
+                isFinalLocked = true
             )
         }
 

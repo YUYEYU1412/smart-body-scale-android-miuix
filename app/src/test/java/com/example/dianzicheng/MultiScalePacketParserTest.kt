@@ -742,6 +742,39 @@ class MultiScalePacketParserTest {
     }
 
     @Test
+    fun testAfuLockedPacketWithZeroAdcIsFinalAndSavesWeightOnly() {
+        // 真机实测（2026-12-02 08:54:03，仅称体重/未赤脚导通）：
+        // AC 29 02 00 00 00 00 00 01 80 68 49 0C 00 00 00 00 29 D6 1F
+        // 秤端已完成测量并循环推送锁定包，两路 ADC 全 0，但仍必须标记 finalLocked
+        // 以便上层立即保存 18.70kg，而不是等下秤超时。
+        val lockedFrame = byteArrayOf(
+            0xAC.toByte(), 0x29.toByte(), 0x02.toByte(), 0x00.toByte(),
+            0x00.toByte(), 0x00.toByte(), 0x00.toByte(), 0x00.toByte(),
+            0x01.toByte(), 0x80.toByte(), 0x68.toByte(), 0x49.toByte(), 0x0C.toByte(),
+            0, 0, 0, 0, 0x29.toByte(), 0xD6.toByte(), 0x1F
+        )
+        val result = MultiScalePacketParser.parseNotification(lockedFrame, "0000FFB2-0000-1000-8000-00805F9B34FB")
+        assertNotNull("锁定包必须被解析", result)
+        assertEquals(18.70, result!!.weightKg, 0.01)
+        assertTrue(result.isStable)
+        assertTrue("0x02/D6 锁定包必须标记为最终锁定，触发立即落库", result.isFinalLocked)
+        assertNull("ADC 全 0 时不应产出阻抗", result.impedanceOhm)
+    }
+
+    @Test
+    fun testAfuStreamingFrameIsNotFinalLocked() {
+        // D5 实时/稳定体重帧不能触发落库，否则体重爬升中的中间值会被误存
+        val streamFrame = byteArrayOf(
+            0xAC.toByte(), 0x29.toByte(), 0x00.toByte(), 0x68.toByte(), 0x45.toByte(),
+            0xBA.toByte(), 0x02.toByte(), 0x00.toByte(), 0x05.toByte(), 0x40.toByte(),
+            0, 0, 0, 0, 0, 0, 0, 0, 0xD5.toByte(), 0x10
+        )
+        val result = MultiScalePacketParser.parseNotification(streamFrame, "0000FFB2-0000-1000-8000-00805F9B34FB")
+        assertNotNull(result)
+        assertFalse("实时体重帧不得触发立即落库", result!!.isFinalLocked)
+    }
+
+    @Test
     fun testAfuImpedancePacketIgnoresNonD6Opcode() {
         // opcode byte[18] 非 0xD6 的帧不应被 parseImpedancePacket 解析（如 D5 体重帧）。
         val weightFrame = byteArrayOf(

@@ -68,6 +68,24 @@ class BleScaleClient(private val context: Context) {
     val impedance: StateFlow<Double> = _impedance
 
     /**
+     * 秤端「测量完成」锁定包（AFU 0x02/D6 帧）事件。
+     *
+     * 与仅表示「示数稳定」的 isStable 不同：锁定包意味着秤已完成本次测量，
+     * 体重和双路 ADC 已是最终值。上层收到后应立即落库，无需再等用户下秤。
+     * 用递增序号区分重复广播的锁定包，避免同一轮测量重复保存。
+     */
+    data class LockedMeasurement(
+        val sequence: Long,
+        val weightKg: Double,
+        val impedanceOhm: Double?,
+        val timestampMs: Long = System.currentTimeMillis()
+    )
+
+    private val _lockedMeasurement = MutableStateFlow<LockedMeasurement?>(null)
+    val lockedMeasurement: StateFlow<LockedMeasurement?> = _lockedMeasurement
+    private var lockedSequence = 0L
+
+    /**
      * 扫描到的体脂秤设备信息：Pair<设备显示名称, MAC 地址>（内部可写）。
      * null 表示尚未发现设备。
      */
@@ -584,6 +602,7 @@ class BleScaleClient(private val context: Context) {
         _weight.value = 0.0
         _isStable.value = false
         _impedance.value = 0.0
+        _lockedMeasurement.value = null
 
         // 若当前已在扫描中且连接状态也是 SCANNING，无需重复销毁与重建扫描器，避免触发系统频控
         if (isScanning && _connectionState.value == ConnectionState.SCANNING) {
@@ -798,6 +817,7 @@ class BleScaleClient(private val context: Context) {
         _weight.value = 0.0
         _isStable.value = false
         _impedance.value = 0.0
+        _lockedMeasurement.value = null
         af45RecordStreak = 0
         af45HasLiveWeightInSession = false
     }
@@ -1288,6 +1308,17 @@ class BleScaleClient(private val context: Context) {
                     AppLogger.d(TAG, "丢弃非锁定帧/空载帧中的阻抗 ${imp.toInt()}Ω (frameStable=${result.isStable}, 体重=${String.format(Locale.US, "%.2f", result.weightKg)}kg)")
                 }
             }
+
+            // 借鉴 afu-scale-flutter：秤端发出 0x02 锁定包即代表测量完成。
+            // 即使 ADC 全 0（穿袜/只称体重），也让上层立即保存体重，不再等下秤超时。
+            if (result.isFinalLocked && result.weightKg >= 3.0) {
+                _lockedMeasurement.value = LockedMeasurement(
+                    sequence = ++lockedSequence,
+                    weightKg = result.weightKg,
+                    impedanceOhm = result.impedanceOhm?.takeIf { it in 100.0..1500.0 }
+                )
+                AppLogger.i(TAG, "收到测量完成锁定包: ${String.format(Locale.US, "%.2f", result.weightKg)}kg, 阻抗=${result.impedanceOhm?.toInt() ?: 0}Ω -> 通知上层立即落库")
+            }
         }
     }
 
@@ -1391,6 +1422,7 @@ class BleScaleClient(private val context: Context) {
                 _weight.value = 0.0
                 _isStable.value = false
                 _impedance.value = 0.0
+                _lockedMeasurement.value = null
 
                 if (wasPreviouslyConnected) {
                     // 场景 1：设备已完成称重，秤端自动休眠断开（常见 status: 19 远端用户终止、8 超时等）
