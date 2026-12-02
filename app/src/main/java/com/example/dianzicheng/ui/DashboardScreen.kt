@@ -2,7 +2,9 @@ package com.example.dianzicheng.ui
 
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -56,9 +59,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dianzicheng.data.ble.BleScaleClient
@@ -273,17 +278,25 @@ fun DashboardContent(
                 isCompact = uiState.currentMeasurement != null,
                 impedanceOhm = uiState.impedanceOhm,
                 measurementStage = uiState.measurementStage,
-                // 体脂测量是否失败：已有保存结果但未测出阻抗（赤脚未踩/接触不良时被跳过）。
-                // 用已保存记录的阻抗判断，避免实时阻抗在会话重置后被清零导致误判。
-                bodyFatFailed = uiState.currentMeasurement?.let { it.impedanceOhm <= 0.0 } ?: false,
+                // 体脂测量是否失败：未测出阻抗（赤脚未踩/接触不良时被跳过）。
+                // 弹窗阶段 currentMeasurement 尚未写入，用 pendingBodyFatFailed；
+                // 保存后用已保存记录的阻抗判断，避免实时阻抗在会话重置后被清零导致误判。
+                bodyFatFailed = if (uiState.showSaveConfirmAlert) {
+                    uiState.pendingBodyFatFailed
+                } else {
+                    uiState.currentMeasurement?.let { it.impedanceOhm <= 0.0 } ?: false
+                },
                 unit = uiState.weightUnit,
                 refreshSpeed = uiState.refreshSpeed
             )
 
             AnimatedVisibility(
                 visible = uiState.currentMeasurement != null,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
+                // 与 WeightHero 的收拢动画同一条曲线/时长：数字上移的同时结果卡片向下展开，
+                // 两个动作合成一次「向上移动 + 展开」的连续位移，不会各动各的。
+                enter = fadeIn(animationSpec = tween(420, easing = FastOutSlowInEasing)) +
+                    expandVertically(animationSpec = tween(420, easing = FastOutSlowInEasing)),
+                exit = fadeOut(animationSpec = tween(240)) + shrinkVertically(animationSpec = tween(240))
             ) {
                 uiState.currentMeasurement?.let { measurement ->
                     Column {
@@ -523,8 +536,53 @@ private fun WeightHero(
         label = "weightValue"
     )
 
-    val heroHeight = if (isCompact) 210.dp else 286.dp
-    val fontSize = if (isCompact) 64.sp else 82.sp
+    // 数字与光晕共用的中心锚点：数字行是唯一的居中主体，
+    // 光晕/细环同样叠加 contentShiftY 偏移，三者共享同一条水平中线，
+    // 保证「背景圆圈圆心 == 数字垂直中心」。
+    // 出结果（isCompact）时整块向上移动并收缩：配合结果卡片的 expandVertically，
+    // 形成「丝滑向上展开」的观感；空闲/测量中则保持下移的大卡片。
+    // 所有尺寸/位移共用同一条缓动曲线，避免数字变大、圆圈变小各自跳一下。
+    val motionDp = tween<Dp>(420, easing = FastOutSlowInEasing)
+    val motionFloat = tween<Float>(420, easing = FastOutSlowInEasing)
+
+    // 展开态高度不再写死 300dp：按屏幕高度算出「标题/胶囊行」到「底部悬浮操作区」
+    // 之间的整段可用高度，让数字中心落在这一段的视觉中线上（旧值会让数字停在屏幕
+    // 约 39% 处、下方大片留白）。顶部（状态栏+标题+胶囊）≈160dp，底部悬浮卡片区 ≈190dp。
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val expandedHeroHeight = (screenHeight - 350.dp).coerceIn(280.dp, 560.dp)
+    val heroHeight by animateDpAsState(
+        targetValue = if (isCompact) 176.dp else expandedHeroHeight,
+        animationSpec = motionDp,
+        label = "heroHeight"
+    )
+    val contentShiftY by animateDpAsState(
+        targetValue = if (isCompact) (-14).dp else 24.dp,
+        animationSpec = motionDp,
+        label = "heroShiftY"
+    )
+    // 字号/光晕/细环一起做尺寸过渡，出结果时是「整体收拢上移」，不是尺寸硬跳
+    val fontSize by animateFloatAsState(
+        targetValue = if (isCompact) 64f else 82f,
+        animationSpec = motionFloat,
+        label = "heroFontSize"
+    )
+    val unitFontSize by animateFloatAsState(
+        targetValue = if (isCompact) 20f else 24f,
+        animationSpec = motionFloat,
+        label = "heroUnitFontSize"
+    )
+    val auraSize by animateDpAsState(
+        targetValue = if (isCompact) 190.dp else 238.dp,
+        animationSpec = motionDp,
+        label = "auraSize"
+    )
+    val ringSize by animateDpAsState(
+        targetValue = if (isCompact) 172.dp else 214.dp,
+        animationSpec = motionDp,
+        label = "ringSize"
+    )
+    // 阶段文字 + 进度条相对数字行中线的下移量
+    val footerOffset = if (isCompact) 54.dp else 70.dp
 
     Box(
         modifier = Modifier
@@ -532,10 +590,12 @@ private fun WeightHero(
             .height(heroHeight),
         contentAlignment = Alignment.Center
     ) {
-        // 外圈光晕
+        // 外圈光晕：与数字行共用 contentShiftY 偏移，
+        // 这样圆心恒等于数字的垂直中心（旧版漏了这个偏移，圆圈重心比数字高 24dp）
         Box(
             modifier = Modifier
-                .size(if (isCompact) 190.dp else 238.dp)
+                .size(auraSize)
+                .offset(y = contentShiftY)
                 .graphicsLayer {
                     scaleX = auraScale
                     scaleY = auraScale
@@ -551,32 +611,41 @@ private fun WeightHero(
                     )
                 )
         )
-        // 细环
+        // 细环：同样跟随数字行偏移，保证与光晕同心
         Box(
             modifier = Modifier
-                .size(if (isCompact) 172.dp else 214.dp)
+                .size(ringSize)
+                .offset(y = contentShiftY)
                 .clip(CircleShape)
                 .background(Color.Transparent)
         )
 
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    text = String.format("%.2f", display.toDouble()),
-                    fontSize = fontSize,
-                    fontWeight = FontWeight.Bold,
-                    color = if (weight > 0) MiuixTheme.colorScheme.onBackground
-                    else MiuixTheme.colorScheme.onSurfaceContainerVariant.copy(alpha = 0.45f)
-                )
-                Text(
-                    text = unit.label,
-                    fontSize = if (isCompact) 20.sp else 24.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
-                    modifier = Modifier.padding(bottom = if (isCompact) 12.dp else 16.dp, start = 6.dp)
-                )
-            }
-            Spacer(Modifier.height(2.dp))
+        // 数字行：居中主体，整体上移/下移由 contentShiftY 驱动（出结果时上移）
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            modifier = Modifier.offset(y = contentShiftY)
+        ) {
+            Text(
+                text = String.format("%.2f", display.toDouble()),
+                fontSize = fontSize.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (weight > 0) MiuixTheme.colorScheme.onBackground
+                else MiuixTheme.colorScheme.onSurfaceContainerVariant.copy(alpha = 0.45f)
+            )
+            Text(
+                text = unit.label,
+                fontSize = unitFontSize.sp,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                modifier = Modifier.padding(bottom = (unitFontSize * 0.6f).dp, start = 6.dp)
+            )
+        }
+
+        // 阶段文字 + 进度条：挂在数字行下方，不参与居中计算
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.offset(y = contentShiftY + footerOffset)
+        ) {
             // 三段式测量阶段：0=体重测量中，1=体脂测量中，2=测量完成。
             // 直接使用 ViewModel 状态机的 measurementStage，避免用 currentMeasurement/impedance
             // 残留推断导致「一碰秤就完成」或「先保存体重就提前完成」。

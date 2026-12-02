@@ -86,6 +86,18 @@ class BleScaleClient(private val context: Context) {
     private var lockedSequence = 0L
 
     /**
+     * 本次上秤是否已收到「测量完成」锁定包（0x02/D6）。
+     *
+     * 锁定包意味着本次测量已结束、数据可落库，此时应立即退出 MEASURING 回到 CONNECTED，
+     * 让用户能马上进行下一次称重（与 afu-scale-flutter 锁定即清空测量状态的做法一致）。
+     * 秤端会以 ~1.5s 间隔持续重发锁定帧，若不置位该标志，1281 行会把状态又切回 MEASURING，
+     * 导致界面一直停在「测量中」，直到下秤空载帧或 2.5s 看门狗才恢复 —— 用户需多等数秒。
+     *
+     * 用户真正下秤（收到 weight<=0 的离秤帧）或连接断开时清除，允许下一次称重。
+     */
+    private var finalLockReached = false
+
+    /**
      * 扫描到的体脂秤设备信息：Pair<设备显示名称, MAC 地址>（内部可写）。
      * null 表示尚未发现设备。
      */
@@ -603,6 +615,7 @@ class BleScaleClient(private val context: Context) {
         _isStable.value = false
         _impedance.value = 0.0
         _lockedMeasurement.value = null
+        finalLockReached = false
 
         // 若当前已在扫描中且连接状态也是 SCANNING，无需重复销毁与重建扫描器，避免触发系统频控
         if (isScanning && _connectionState.value == ConnectionState.SCANNING) {
@@ -818,6 +831,7 @@ class BleScaleClient(private val context: Context) {
         _isStable.value = false
         _impedance.value = 0.0
         _lockedMeasurement.value = null
+        finalLockReached = false
         af45RecordStreak = 0
         af45HasLiveWeightInSession = false
     }
@@ -1264,6 +1278,7 @@ class BleScaleClient(private val context: Context) {
             _weight.value = 0.0
             _isStable.value = false
             _impedance.value = 0.0
+            finalLockReached = false
             if (_connectionState.value == ConnectionState.MEASURING) {
                 _connectionState.value = ConnectionState.CONNECTED
             }
@@ -1278,8 +1293,10 @@ class BleScaleClient(private val context: Context) {
                 // 只有当体重 >= 3.0kg 时才判定为有效稳定锁定（防止单脚踩秤或轻微压秤时的误锁定）
                 val validStable = result.isStable && (result.weightKg >= 3.0)
                 _isStable.value = validStable
-                if (validStable) {
-                    // 体重稳定锁定后切换到测量状态，通知 UI 开始体成分计算
+                if (validStable && !finalLockReached) {
+                    // 体重稳定锁定后切换到测量状态，通知 UI 开始体成分计算。
+                    // 已经收到测量完成锁定包时不再切回 MEASURING：秤端会持续重发锁定帧，
+                    // 否则界面会一直停在「测量中」，无法立即开始下一次称重。
                     _connectionState.value = ConnectionState.MEASURING
                 } else {
                     // 体重处于实时动态变动中（未锁定）：
@@ -1294,6 +1311,8 @@ class BleScaleClient(private val context: Context) {
                 _weight.value = 0.0
                 _isStable.value = false
                 _impedance.value = 0.0
+                // 真正下秤：清除锁定完成标志，允许下一次称重重新进入 MEASURING
+                finalLockReached = false
                 if (_connectionState.value == ConnectionState.MEASURING) {
                     _connectionState.value = ConnectionState.CONNECTED
                 }
@@ -1318,6 +1337,18 @@ class BleScaleClient(private val context: Context) {
                     impedanceOhm = result.impedanceOhm?.takeIf { it in 100.0..1500.0 }
                 )
                 AppLogger.i(TAG, "收到测量完成锁定包: ${String.format(Locale.US, "%.2f", result.weightKg)}kg, 阻抗=${result.impedanceOhm?.toInt() ?: 0}Ω -> 通知上层立即落库")
+
+                // 测量已完成：立即退出 MEASURING 回到 CONNECTED，让用户无需等下秤/超时
+                // 就能开始下一次称重；置位标志防止秤端持续重发的锁定帧又把状态切回 MEASURING。
+                // 注意：不清零 _weight/_isStable/_impedance —— 进度条、体重数字、体成分卡片
+                // 要继续保留在「测量完成」态（与 afu-scale-flutter 的 done 状态一致）。
+                if (!finalLockReached) {
+                    finalLockReached = true
+                    if (_connectionState.value == ConnectionState.MEASURING) {
+                        _connectionState.value = ConnectionState.CONNECTED
+                    }
+                    AppLogger.i(TAG, "锁定完成，连接状态复位为已连接，可立即进行下一次称重（测量结果保留）")
+                }
             }
         }
     }
@@ -1413,6 +1444,7 @@ class BleScaleClient(private val context: Context) {
                 qnFinishAckSent = false
                 af45RecordStreak = 0
                 af45HasLiveWeightInSession = false
+                finalLockReached = false
 
                 // 区分是"正常测量完成后的设备休眠断开"还是"连接发起阶段的握手失败"
                 val wasPreviouslyConnected = _connectionState.value == ConnectionState.CONNECTED ||

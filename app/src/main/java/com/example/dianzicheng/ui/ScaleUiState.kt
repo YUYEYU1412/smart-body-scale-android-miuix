@@ -45,6 +45,12 @@ data class ScaleUiState(
     val showNewMemberAlert: Boolean = false,
     val showSaveConfirmAlert: Boolean = false,
     val saveConfirmDiffKg: Double = 0.0,
+    /**
+     * 差值确认弹窗阶段：本次待保存测量是否未测出阻抗（仅称体重）。
+     * 此时 currentMeasurement 尚未写入，进度条的体脂节点置灰需依据此字段，
+     * 否则要点「保存」后 currentMeasurement 落库才变灰。
+     */
+    val pendingBodyFatFailed: Boolean = false,
     val error: String? = null,
     val discoveredDeviceName: String? = null,
     val discoveredDeviceMac: String? = null,
