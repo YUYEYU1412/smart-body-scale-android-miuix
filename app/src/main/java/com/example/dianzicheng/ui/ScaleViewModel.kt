@@ -10,6 +10,7 @@ import com.example.dianzicheng.domain.BodyMeasurement
 import com.example.dianzicheng.domain.Sex
 import com.example.dianzicheng.domain.FamilyMember
 import com.example.dianzicheng.domain.ScaleModel
+import com.example.dianzicheng.domain.RefreshSpeed
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -586,6 +587,11 @@ class ScaleViewModel(
         viewModelScope.launch {
             pref.weightUnit.collect { unit ->
                 _uiState.update { it.copy(weightUnit = unit) }
+            }
+        }
+        viewModelScope.launch {
+            pref.refreshSpeed.collect { speed ->
+                _uiState.update { it.copy(refreshSpeed = speed) }
             }
         }
     }

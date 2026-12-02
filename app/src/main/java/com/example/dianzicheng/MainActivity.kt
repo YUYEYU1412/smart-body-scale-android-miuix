@@ -30,6 +30,7 @@ import com.example.dianzicheng.ui.ProfileViewModel
 import com.example.dianzicheng.ui.ScaleViewModel
 import com.example.dianzicheng.ui.theme.电子秤Theme
 
+import com.example.dianzicheng.data.backup.LocalBackupManager
 import com.example.dianzicheng.data.backup.WebDavManager
 import com.example.dianzicheng.data.health.HealthConnectManager
 import com.example.dianzicheng.data.phicomm.PhicommS7Manager
@@ -43,6 +44,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var preferenceManager: PreferenceManager
     private lateinit var healthConnectManager: HealthConnectManager
     private lateinit var webDavManager: WebDavManager
+    private lateinit var localBackupManager: LocalBackupManager
     private lateinit var phicommS7Manager: PhicommS7Manager
     private lateinit var zeppLifeSyncManager: ZeppLifeSyncManager
 
@@ -121,6 +123,7 @@ class MainActivity : ComponentActivity() {
         preferenceManager = PreferenceManager(applicationContext)
         healthConnectManager = HealthConnectManager(applicationContext)
         webDavManager = WebDavManager(database.scaleDao())
+        localBackupManager = LocalBackupManager(applicationContext, database.scaleDao(), preferenceManager)
         phicommS7Manager = PhicommS7Manager(applicationContext)
         zeppLifeSyncManager = ZeppLifeSyncManager(preferenceManager)
 
@@ -203,7 +206,8 @@ class MainActivity : ComponentActivity() {
                                 webDavManager,
                                 healthConnectManager,
                                 scaleRepository,
-                                zeppLifeSyncManager
+                                zeppLifeSyncManager,
+                                localBackupManager
                             ) as T
                         }
                     }

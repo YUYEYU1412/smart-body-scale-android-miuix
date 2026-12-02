@@ -4,6 +4,7 @@ import com.example.dianzicheng.data.ble.BleScaleClient
 import com.example.dianzicheng.domain.BodyMeasurement
 import com.example.dianzicheng.domain.FamilyMember
 import com.example.dianzicheng.domain.ScaleModel
+import com.example.dianzicheng.domain.RefreshSpeed
 import com.example.dianzicheng.domain.WeightUnit
 
 /**
@@ -56,5 +57,7 @@ data class ScaleUiState(
     val selectedScaleModel: ScaleModel = ScaleModel.AUTO,
     /** 体重显示单位（仅影响展示，存储与计算始终为 kg） */
     val weightUnit: WeightUnit = WeightUnit.KG,
+    /** 首页数字刷新速度：正常=离散跳变，快速=连续滚动 */
+    val refreshSpeed: RefreshSpeed = RefreshSpeed.NORMAL,
     val measuredToastTrigger: Int = 0
 )

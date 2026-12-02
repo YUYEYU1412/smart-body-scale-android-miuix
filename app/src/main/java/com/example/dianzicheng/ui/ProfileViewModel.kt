@@ -1,7 +1,9 @@
 package com.example.dianzicheng.ui
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.dianzicheng.data.backup.LocalBackupManager
 import com.example.dianzicheng.data.backup.WebDavManager
 import com.example.dianzicheng.data.health.HealthConnectManager
 import com.example.dianzicheng.data.local.AppLogger
@@ -14,6 +16,7 @@ import com.example.dianzicheng.domain.BodyAlgorithmType
 import com.example.dianzicheng.domain.FamilyMember
 import com.example.dianzicheng.domain.ScaleModel
 import com.example.dianzicheng.domain.Sex
+import com.example.dianzicheng.domain.RefreshSpeed
 import com.example.dianzicheng.domain.WeightUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -40,7 +43,8 @@ class ProfileViewModel(
     private val webDavManager: WebDavManager? = null,
     private val healthConnectManager: HealthConnectManager? = null,
     private val scaleRepository: ScaleRepository? = null,
-    private val zeppLifeSyncManager: ZeppLifeSyncManager? = null
+    private val zeppLifeSyncManager: ZeppLifeSyncManager? = null,
+    private val localBackupManager: LocalBackupManager? = null
 ) : ViewModel() {
 
     // ── 家庭成员 ──────────────────────────────────────────────────────────────
@@ -105,6 +109,20 @@ class ProfileViewModel(
         viewModelScope.launch {
             preferenceManager.saveWeightUnit(unit)
             AppLogger.i("ProfileVM", "已切换体重显示单位为: ${unit.label}")
+        }
+    }
+
+    // ── 数字刷新速度 ──────────────────────────────────────────────────────────
+
+    /** 当前首页数字刷新速度（来自 DataStore，默认「正常」） */
+    val refreshSpeed: StateFlow<RefreshSpeed> = preferenceManager.refreshSpeed
+        .stateIn(viewModelScope, SharingStarted.Eagerly, RefreshSpeed.NORMAL)
+
+    /** 保存数字刷新速度；仅影响展示，不影响称重与落库 */
+    fun selectRefreshSpeed(speed: RefreshSpeed) {
+        viewModelScope.launch {
+            preferenceManager.saveRefreshSpeed(speed)
+            AppLogger.i("ProfileVM", "已切换数字刷新速度为: ${speed.label}")
         }
     }
 
@@ -522,6 +540,36 @@ class ProfileViewModel(
                 return@launch
             }
             val result = manager.restoreData(url, user, pass)
+            _isOperating.value = false
+            _statusMessage.value = result.getOrElse { it.localizedMessage }
+        }
+    }
+
+    // ── 本地文件备份 ──────────────────────────────────────────────────────────
+
+    /** 导出全部本地数据到用户选择的文件（SAF URI）。 */
+    fun exportLocalBackup(uri: Uri) {
+        val manager = localBackupManager ?: run {
+            _statusMessage.value = "本地备份功能未就绪"
+            return
+        }
+        viewModelScope.launch {
+            _isOperating.value = true
+            val result = manager.exportTo(uri)
+            _isOperating.value = false
+            _statusMessage.value = result.getOrElse { it.localizedMessage }
+        }
+    }
+
+    /** 从用户选择的 JSON 备份文件导入（合并模式）。 */
+    fun importLocalBackup(uri: Uri) {
+        val manager = localBackupManager ?: run {
+            _statusMessage.value = "本地备份功能未就绪"
+            return
+        }
+        viewModelScope.launch {
+            _isOperating.value = true
+            val result = manager.importFrom(uri)
             _isOperating.value = false
             _statusMessage.value = result.getOrElse { it.localizedMessage }
         }

@@ -4,8 +4,10 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.dianzicheng.data.backup.BackupPreferences
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -83,6 +85,9 @@ class PreferenceManager(private val context: Context) {
 
     /** 体重显示单位："KG" / "JIN"，默认 "KG" */
     private val WEIGHT_UNIT = stringPreferencesKey("weight_unit")
+
+    /** 首页数字刷新速度："NORMAL"（正常，离散跳变）/ "FAST"（快速，连续滚动），默认 "NORMAL" */
+    private val REFRESH_SPEED = stringPreferencesKey("refresh_speed")
 
     // ── 读取操作（Flow） ─────────────────────────────────────────────────────
 
@@ -165,6 +170,13 @@ class PreferenceManager(private val context: Context) {
     val weightUnit: Flow<com.example.dianzicheng.domain.WeightUnit> = context.dataStore.data
         .map { preferences ->
             com.example.dianzicheng.domain.WeightUnit.fromId(preferences[WEIGHT_UNIT])
+        }
+        .distinctUntilChanged()
+
+    /** 首页数字刷新速度，默认「正常」（离散跳变） */
+    val refreshSpeed: Flow<com.example.dianzicheng.domain.RefreshSpeed> = context.dataStore.data
+        .map { preferences ->
+            com.example.dianzicheng.domain.RefreshSpeed.fromId(preferences[REFRESH_SPEED])
         }
         .distinctUntilChanged()
 
@@ -278,6 +290,50 @@ class PreferenceManager(private val context: Context) {
     suspend fun saveWeightUnit(unit: com.example.dianzicheng.domain.WeightUnit) {
         context.dataStore.edit { preferences ->
             preferences[WEIGHT_UNIT] = unit.name
+        }
+    }
+
+    /** 保存首页数字刷新速度 */
+    suspend fun saveRefreshSpeed(speed: com.example.dianzicheng.domain.RefreshSpeed) {
+        context.dataStore.edit { preferences ->
+            preferences[REFRESH_SPEED] = speed.name
+        }
+    }
+
+    // ── 本地备份 / 恢复 ───────────────────────────────────────────────────────
+
+    /**
+     * 读取需要写入备份文件的偏好项。
+     * 刻意不包含 WebDAV / Zepp Life 凭据，避免备份文件泄露密码与 Token。
+     */
+    suspend fun backupSnapshot(): BackupPreferences {
+        val p = context.dataStore.data.first()
+        return BackupPreferences(
+            weightUnit = p[WEIGHT_UNIT] ?: "KG",
+            selectedScaleModel = p[SELECTED_SCALE_MODEL] ?: "AUTO",
+            selectedBodyAlgorithm = p[SELECTED_BODY_ALGORITHM] ?: "COMMERCIAL",
+            healthConnectEnabled = p[HEALTH_CONNECT_ENABLED] ?: false,
+            zeppLifeSyncEnabled = p[ZEPP_LIFE_SYNC_ENABLED] ?: false,
+            selectedMemberId = p[SELECTED_MEMBER_ID]
+        )
+    }
+
+    /** 从备份文件恢复偏好项；只覆盖文件中存在的字段，不修改任何凭据。 */
+    suspend fun restoreBackupPreferences(snapshot: BackupPreferences) {
+        context.dataStore.edit { preferences ->
+            val unit = runCatching {
+                com.example.dianzicheng.domain.WeightUnit.valueOf(snapshot.weightUnit)
+            }.getOrNull()
+            if (unit != null) preferences[WEIGHT_UNIT] = unit.name
+            preferences[SELECTED_SCALE_MODEL] = snapshot.selectedScaleModel
+            preferences[SELECTED_BODY_ALGORITHM] = snapshot.selectedBodyAlgorithm
+            preferences[HEALTH_CONNECT_ENABLED] = snapshot.healthConnectEnabled
+            preferences[ZEPP_LIFE_SYNC_ENABLED] = snapshot.zeppLifeSyncEnabled
+            if (snapshot.selectedMemberId == null) {
+                preferences.remove(SELECTED_MEMBER_ID)
+            } else {
+                preferences[SELECTED_MEMBER_ID] = snapshot.selectedMemberId
+            }
         }
     }
 }

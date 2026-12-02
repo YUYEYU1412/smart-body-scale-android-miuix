@@ -261,3 +261,7 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 `versionCode 25` / `versionName 2.3.0`。汇总 v2.2.5 的全部改动（锁定包即落库、kg/斤 切换、体脂失败置灰、首页底栏重叠修复、release 包性能修复），不含本地桌面小组件。
 
 本版起使用独立正式 release 签名密钥（凭据存于仓库外 `local.properties`，不进 Git）。**从 GitHub 上的 v2.2.5 升级需先卸载旧版再安装**；本地称重记录请先通过应用内 WebDAV 备份导出。详见 [CHANGELOG.md](CHANGELOG.md)。
+
+## v2.3.5
+
+`versionCode 26` / `versionName 2.3.5`。新增本地数据备份导入导出（SAF 文件选择器、UTF-8 JSON、合并导入、不含账号凭据），优化称重数字跳动（去补间动画、真实值节流、锁定即对齐秤值），并新增「刷新速度」正常/快速开关。沿用 2.3.0 的正式签名，**可直接覆盖升级、无需卸载**。详见 [CHANGELOG.md](CHANGELOG.md)。

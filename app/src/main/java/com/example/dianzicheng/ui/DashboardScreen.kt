@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -64,6 +65,7 @@ import com.example.dianzicheng.data.ble.BleScaleClient
 import com.example.dianzicheng.domain.BodyMeasurement
 import com.example.dianzicheng.domain.FamilyMember
 import com.example.dianzicheng.domain.MetricKey
+import com.example.dianzicheng.domain.RefreshSpeed
 import com.example.dianzicheng.domain.Sex
 import com.example.dianzicheng.domain.WeightFormatter
 import com.example.dianzicheng.domain.WeightUnit
@@ -260,8 +262,11 @@ fun DashboardContent(
             Spacer(Modifier.height(6.dp))
 
             WeightHero(
-                weight = if (uiState.liveWeightKg > 0.0) uiState.liveWeightKg
-                else uiState.currentMeasurement?.weightKg ?: 0.0,
+                // 测量已完成（stage=2）时直接显示已保存的精确终值，不再跟随实时帧，
+                // 否则秤上 44.35 会被抽帧显示成 44.30，要等状态翻转才刷新。
+                weight = uiState.currentMeasurement?.weightKg?.takeIf { uiState.measurementStage == 2 }
+                    ?: (if (uiState.liveWeightKg > 0.0) uiState.liveWeightKg
+                    else uiState.currentMeasurement?.weightKg ?: 0.0),
                 isStable = uiState.isStable,
                 isMeasuring = uiState.connection == BleScaleClient.ConnectionState.MEASURING ||
                     (uiState.connection == BleScaleClient.ConnectionState.CONNECTED && uiState.liveWeightKg > 0.0),
@@ -271,7 +276,8 @@ fun DashboardContent(
                 // 体脂测量是否失败：已有保存结果但未测出阻抗（赤脚未踩/接触不良时被跳过）。
                 // 用已保存记录的阻抗判断，避免实时阻抗在会话重置后被清零导致误判。
                 bodyFatFailed = uiState.currentMeasurement?.let { it.impedanceOhm <= 0.0 } ?: false,
-                unit = uiState.weightUnit
+                unit = uiState.weightUnit,
+                refreshSpeed = uiState.refreshSpeed
             )
 
             AnimatedVisibility(
@@ -446,6 +452,16 @@ private fun ConnectionStatusRow(uiState: ScaleUiState) {
 }
 
 /**
+ * 体重显示节流：不量化显示值（量化会产生 14.35→14.40 这种和秤对不上的假值），
+ * 而是「变化超过门槛才刷新、刷新就显示秤上真实值」。
+ * DISPLAY_MIN_CHANGE：「正常」模式实时动态阶段（未锁定）的门槛，一格一跳、不花眼。
+ * FINAL_CHANGE：锁定/完成阶段的门槛，很小，紧跟秤的微调以保证和秤屏幕一致。
+ * 「快速」模式不走节流，直接每帧跟随实时体重 + tween 补间（最初的刷新方式）。
+ */
+private const val DISPLAY_MIN_CHANGE = 0.01f
+private const val FINAL_CHANGE = 0.02f
+
+/**
  * 中央体重显示：呼吸光晕 + 超大数字 + 三段式测量进度条。
  */
 @Composable
@@ -457,7 +473,8 @@ private fun WeightHero(
     impedanceOhm: Double = 0.0,
     measurementStage: Int = 0,
     bodyFatFailed: Boolean = false,
-    unit: WeightUnit = WeightUnit.KG
+    unit: WeightUnit = WeightUnit.KG,
+    refreshSpeed: RefreshSpeed = RefreshSpeed.NORMAL
 ) {
     val palette = hyperPalette
     val transition = rememberInfiniteTransition(label = "weightAura")
@@ -472,9 +489,37 @@ private fun WeightHero(
     )
     val auraScale = if (isMeasuring) pulse else 1f
 
+    val targetValue = WeightFormatter.convert(weight, unit).toFloat()
+    val sampledValue = remember { mutableStateOf(targetValue) }
+    val lastEmitted = remember { mutableStateOf(targetValue) }
+
+    // 显示的是「秤上真实值」，绝不量化成 14.40 这种和秤对不上的假数字。
+    // 两套门槛：
+    //  - 实时动态阶段（人还在秤上、体重未锁定）：用大门槛 DISPLAY_MIN_CHANGE，
+    //    变化不够就不刷，抽掉爬升/抖动帧，数字跳得慢。
+    //  - 锁定/完成阶段（秤已给出最终值）：用小门槛 FINAL_CHANGE，紧跟秤的每一次
+    //    微调（87.45→87.35 这种），保证 App 显示和秤屏幕一致；此时秤本身已稳定、
+    //    不会有大量帧，所以不会花眼。
+    // 注意：不能用 snapshotFlow 读函数参数（非快照状态），否则会一直停在初始值。
+    LaunchedEffect(targetValue, isMeasuring, isStable, measurementStage) {
+        val finalized = isStable || measurementStage == 2 || !isMeasuring
+        val threshold = if (finalized) FINAL_CHANGE else DISPLAY_MIN_CHANGE
+        val shouldRefresh = Math.abs(targetValue - lastEmitted.value) >= threshold
+        if (shouldRefresh && targetValue != lastEmitted.value) {
+            lastEmitted.value = targetValue
+            sampledValue.value = targetValue
+        }
+    }
+
+    // 按「刷新速度」选择显示方式：
+    //  - 快速（FAST）：直接跟随实时体重 + tween 补间，数字连续滚动（最初的刷新方式）。
+    //  - 正常（NORMAL）：只显示节流后的离散值 + snap 无补间，数字一格一格跳、不花眼。
+    //    补间动画会把一次跳变插值成一串中间小数（87.00→87.05→87.11→…），
+    //    两位小数显示时就是快速滚动的数字，所以正常模式必须用 snap 关掉补间。
+    val displayTarget = if (refreshSpeed == RefreshSpeed.FAST) targetValue else sampledValue.value
     val display by animateFloatAsState(
-        targetValue = WeightFormatter.convert(weight, unit).toFloat(),
-        animationSpec = tween(320),
+        targetValue = displayTarget,
+        animationSpec = if (refreshSpeed == RefreshSpeed.FAST) tween(320) else snap(),
         label = "weightValue"
     )
 

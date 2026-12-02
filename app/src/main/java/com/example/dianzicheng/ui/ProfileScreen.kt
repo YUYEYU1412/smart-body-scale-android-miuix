@@ -1,8 +1,10 @@
 package com.example.dianzicheng.ui
 
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
@@ -47,6 +50,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +79,7 @@ import com.example.dianzicheng.domain.BodyAlgorithmType
 import com.example.dianzicheng.domain.ScaleModel
 import com.example.dianzicheng.domain.FamilyMember
 import com.example.dianzicheng.domain.Sex
+import com.example.dianzicheng.domain.RefreshSpeed
 import com.example.dianzicheng.domain.WeightFormatter
 import com.example.dianzicheng.domain.WeightUnit
 import com.example.dianzicheng.ui.components.HyperCard
@@ -128,6 +133,7 @@ fun ProfileScreen(
     val selectedBodyAlgorithm by viewModel.selectedBodyAlgorithm.collectAsState()
     val selectedScaleModel by viewModel.selectedScaleModel.collectAsState()
     val weightUnit by viewModel.weightUnit.collectAsState()
+    val refreshSpeed by viewModel.refreshSpeed.collectAsState()
 
     val zeppLifeSyncEnabled by viewModel.zeppLifeSyncEnabled.collectAsState()
     val zeppLifeAccount by viewModel.zeppLifeAccount.collectAsState()
@@ -153,6 +159,20 @@ fun ProfileScreen(
         }
     }
 
+    var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
+
+    // SAF 文件选择器：无需存储权限，导出文件由用户决定保存位置
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) viewModel.exportLocalBackup(uri)
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) pendingImportUri = uri
+    }
+
     LaunchedEffect(statusMessage) {
         statusMessage?.let { msg ->
             Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
@@ -176,6 +196,8 @@ fun ProfileScreen(
         onSelectScaleModel = { viewModel.selectScaleModel(it) },
         weightUnit = weightUnit,
         onSelectWeightUnit = { viewModel.selectWeightUnit(it) },
+        refreshSpeed = refreshSpeed,
+        onSelectRefreshSpeed = { viewModel.selectRefreshSpeed(it) },
         healthConnectEnabled = healthConnectEnabled,
         onToggleHealthConnect = { enabled ->
             viewModel.setHealthConnectEnabled(enabled)
@@ -228,6 +250,13 @@ fun ProfileScreen(
         onTestWebdavConnection = { url, user, pass -> viewModel.testWebdavConnection(url, user, pass) },
         onBackupData = { viewModel.backupData() },
         onRestoreData = { viewModel.restoreData() },
+        onExportLocalBackup = {
+            val name = "scale-backup-${SimpleDateFormat("yyyyMMdd-HHmm", Locale.getDefault()).format(Date())}.json"
+            exportBackupLauncher.launch(name)
+        },
+        onImportLocalBackup = {
+            importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+        },
         isOperating = isOperating,
         logEntries = logEntries,
         onClearLogs = { viewModel.clearLogs() },
@@ -242,6 +271,19 @@ fun ProfileScreen(
         },
         modifier = modifier
     )
+
+    pendingImportUri?.let { uri ->
+        ConfirmDialog(
+            title = "从文件导入备份",
+            summary = "以合并方式导入：同名成员合并、相同记录 ID 覆盖，不会删除现有数据。备份文件中的单位与算法设置也会一并恢复。",
+            confirmText = "导入",
+            onConfirm = {
+                pendingImportUri = null
+                viewModel.importLocalBackup(uri)
+            },
+            onDismiss = { pendingImportUri = null }
+        )
+    }
 }
 
 @Composable
@@ -261,6 +303,8 @@ fun ProfileContent(
     onSelectScaleModel: (ScaleModel) -> Unit = {},
     weightUnit: WeightUnit = WeightUnit.KG,
     onSelectWeightUnit: (WeightUnit) -> Unit = {},
+    refreshSpeed: RefreshSpeed = RefreshSpeed.NORMAL,
+    onSelectRefreshSpeed: (RefreshSpeed) -> Unit = {},
     healthConnectEnabled: Boolean = false,
     onToggleHealthConnect: (Boolean) -> Unit = {},
     onRequestHealthConnectPermissions: () -> Unit = {},
@@ -286,6 +330,8 @@ fun ProfileContent(
     onTestWebdavConnection: (String, String, String) -> Unit = { _, _, _ -> },
     onBackupData: () -> Unit = {},
     onRestoreData: () -> Unit = {},
+    onExportLocalBackup: () -> Unit = {},
+    onImportLocalBackup: () -> Unit = {},
     isOperating: Boolean = false,
     logEntries: List<AppLogger.LogEntry> = emptyList(),
     onClearLogs: () -> Unit = {},
@@ -426,6 +472,35 @@ fun ProfileContent(
 
             Spacer(Modifier.height(20.dp))
 
+            // 本地文件备份
+            HyperSectionTitle(text = "本地数据备份")
+            HyperCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(0.dp)
+            ) {
+                Column {
+                    SettingRow(
+                        icon = Icons.Rounded.Download,
+                        accent = palette.accentGreen,
+                        title = "导出备份文件",
+                        summary = "JSON 格式 · 含成员、记录与显示设置，不含账号密码",
+                        loading = isOperating,
+                        onClick = onExportLocalBackup
+                    )
+                    SettingDivider()
+                    SettingRow(
+                        icon = Icons.Rounded.Upload,
+                        accent = palette.accentPurple,
+                        title = "从文件导入",
+                        summary = "合并导入，不会删除现有数据 · 支持旧版 WebDAV 备份文件",
+                        loading = isOperating,
+                        onClick = onImportLocalBackup
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+
             // 应用设置
             HyperSectionTitle(text = "应用设置")
             HyperCard(
@@ -476,6 +551,35 @@ fun ProfileContent(
                             ) {
                                 Icon(
                                     Icons.Rounded.Scale,
+                                    contentDescription = null,
+                                    tint = palette.accentCyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    )
+                    SettingDivider()
+                    // 数字刷新速度：正常=一格一格跳、不花眼；快速=连续滚动（最初的方式）
+                    GlassSelectRow(
+                        title = "刷新速度",
+                        items = RefreshSpeed.entries.map { it.label },
+                        selectedIndex = RefreshSpeed.entries.indexOf(refreshSpeed),
+                        onSelected = { onSelectRefreshSpeed(RefreshSpeed.entries[it]) },
+                        backdrop = LocalPageBackdrop.current,
+                        summary = if (refreshSpeed == RefreshSpeed.NORMAL)
+                            "数字一格一格跳，稳定不花眼" else "数字连续滚动，反应最快",
+                        maxHeight = 260.dp,
+                        startAction = {
+                            Box(
+                                modifier = Modifier
+                                    .padding(end = 12.dp)
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(palette.accentCyan.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Speed,
                                     contentDescription = null,
                                     tint = palette.accentCyan,
                                     modifier = Modifier.size(18.dp)
@@ -535,7 +639,7 @@ fun ProfileContent(
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
                         accent = palette.accentCyan,
                         title = "关于软件",
-                        summary = "版本 2.3.0 · 查看开源项目",
+                        summary = "版本 2.3.5 · 查看开源项目",
                         onClick = {
                             try {
                                 context.startActivity(
