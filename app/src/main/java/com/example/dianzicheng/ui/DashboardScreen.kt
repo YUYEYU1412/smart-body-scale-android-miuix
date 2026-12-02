@@ -539,7 +539,8 @@ private fun FlowingAura(
         }
 
         // 中央底色：始终以数字中心为圆心，保证「圆圈」与数字同心
-        softBlob(w / 2f, h / 2f, base, primary, baseAlpha)
+        // 中心再单独压淡一档，避免数字背后光斑过实、喧宾夺主
+        softBlob(w / 2f, h / 2f, base, primary, baseAlpha * 0.70f)
         // 三团不同颜色/相位的柔光缓慢游走，叠加出晕染流动感
         softBlob(
             w * (0.44f + 0.10f * cos(a)),
@@ -698,7 +699,7 @@ private fun WeightHero(
         ) {
             FlowingAura(
                 diameter = auraSize,
-                baseAlpha = if (isMeasuring || isStable) 0.26f else 0.18f,
+                baseAlpha = if (isMeasuring || isStable) 0.16f else 0.11f,
                 scale = auraScale,
                 active = isMeasuring || isStable
             )

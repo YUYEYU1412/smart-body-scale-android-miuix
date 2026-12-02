@@ -521,9 +521,63 @@ class BleScaleClient(private val context: Context) {
                     }
                 }, delay)
             } else {
-                AppLogger.e(TAG, "扫描重试已达上限 (3次)，停止自动重试，请手动触发")
+                // 不再永久停在 IDLE：先冷却 8s 清零重试计数，再交给空闲自愈持续拉起扫描。
+                // 旧实现在这里彻底停止，界面永远显示「就绪·准备连接」却再不扫描，用户只能重装/重启 App。
+                AppLogger.w(TAG, "扫描连续失败 3 次，冷却 8s 后由空闲自愈恢复扫描")
+                scanRetryCount = 0
+                scheduleIdleRecovery(8000L)
             }
         }
+    }
+
+    /**
+     * 启动常驻「连接健康巡检」：每 5 秒检查一次扫描是否真的还在运行。
+     *
+     * 覆盖两类最容易让用户看到「就绪/正在准备连接却连不上」的卡死：
+     * 1. 状态停在 IDLE 但没有任何扫描在跑（扫描失败重试耗尽、看门狗回退、回前台未触发）；
+     * 2. 状态是 SCANNING 但扫描已静默死亡（部分 ROM 长时间扫描后系统会悄悄停掉却不回调 onScanFailed），
+     *    此时界面显示「正在寻找」但永远收不到广播。
+     *
+     * 只要处于「已绑定 + 蓝牙开 + 非配对」就持续巡检；进后台、解除绑定、进入配对模式时由
+     * [cancelIdleRecovery] 停止。CONNECTING/CONNECTED/MEASURING 各有独立看门狗，这里不干预。
+     */
+    private fun scheduleIdleRecovery(delayMs: Long = 5000L) {
+        idleRecoveryRunnable?.let { handler.removeCallbacks(it) }
+        val recovery = object : Runnable {
+            override fun run() {
+                val shouldRun = !isPairingMode && !lastPairedMac.isNullOrEmpty() &&
+                                bluetoothAdapter?.isEnabled == true
+                if (!shouldRun) {
+                    idleRecoveryRunnable = null
+                    return
+                }
+                when (_connectionState.value) {
+                    ConnectionState.IDLE -> {
+                        AppLogger.i(TAG, "健康巡检：IDLE 且扫描未运行，自动恢复扫描")
+                        startScan() // 内部会取消并重新调度巡检，此处不再自我调度
+                        return
+                    }
+                    ConnectionState.SCANNING -> {
+                        if (!isScanning) {
+                            AppLogger.w(TAG, "健康巡检：SCANNING 但扫描已静默停止，重启扫描")
+                            startScan()
+                            return
+                        }
+                    }
+                    else -> { /* 连接/测量阶段由各自看门狗负责 */ }
+                }
+                idleRecoveryRunnable = this
+                handler.postDelayed(this, 5000L)
+            }
+        }
+        idleRecoveryRunnable = recovery
+        handler.postDelayed(recovery, delayMs)
+    }
+
+    /** 取消空闲自愈定时器（进入后台、解除绑定、重置时调用）。 */
+    private fun cancelIdleRecovery() {
+        idleRecoveryRunnable?.let { handler.removeCallbacks(it) }
+        idleRecoveryRunnable = null
     }
 
     // -------------------------------------------------------------------------
@@ -562,11 +616,20 @@ class BleScaleClient(private val context: Context) {
     /** 扫描失败连续重试计数 */
     private var scanRetryCount = 0
 
-    /** GATT 连接超时看门狗 Runnable，8 秒内未完成连接则回退到扫描状态。 */
+    /** GATT 连接超时看门狗 Runnable，10 秒内未完成连接则回退到扫描状态。 */
     private var connectTimeoutRunnable: Runnable? = null
 
     /** 待执行的 GATT 连接调度任务（延迟 250ms 防射频冲突） */
     private var pendingConnectRunnable: Runnable? = null
+
+    /**
+     * 空闲自愈看门狗：这是「就绪 · 正在准备连接却始终连不上」的总兜底。
+     *
+     * 只要绑定了设备、蓝牙开启、又不在配对模式，App 就必须持续保持扫描；
+     * 任何路径（扫描失败重试耗尽、连接失败冷却、startScan 抛异常）把状态留在 IDLE 后，
+     * 都由它周期性把扫描拉起来，避免界面永远停在 IDLE 却无人再尝试连接。
+     */
+    private var idleRecoveryRunnable: Runnable? = null
 
     /** 单个特征描述符写入超时看门狗 Runnable，2.5 秒内未收到 onDescriptorWrite 则跳过。 */
     private var descriptorTimeoutRunnable: Runnable? = null
@@ -622,6 +685,9 @@ class BleScaleClient(private val context: Context) {
             AppLogger.d(TAG, "BLE 扫描已处于运行状态，无需重复启动")
             return
         }
+
+        // 真正要启动扫描了，取消空闲自愈定时器，避免重复拉起
+        cancelIdleRecovery()
 
         // 取消任何待发起的 GATT 连接，确保扫描环境干净
         pendingConnectRunnable?.let { handler.removeCallbacks(it) }
@@ -707,10 +773,14 @@ class BleScaleClient(private val context: Context) {
             scanner.startScan(null, settings, scanCallback)
             isScanning = true
             scanRetryCount = 0
+            // 扫描跑起来后维持健康巡检，一旦静默死亡可自动重启
+            scheduleIdleRecovery(5000L)
         } catch (e: Exception) {
             isScanning = false
             AppLogger.e(TAG, "启动 BLE 扫描失败: ${e.message}")
             _connectionState.value = ConnectionState.IDLE
+            // 抛异常也要自愈，不能让界面永远停在「就绪」
+            scheduleIdleRecovery(3000L)
         }
     }
 
@@ -770,8 +840,12 @@ class BleScaleClient(private val context: Context) {
      */
     fun stopScan() {
         isScanning = false
-        pendingConnectRunnable?.let { handler.removeCallbacks(it) }
-        pendingConnectRunnable = null
+        // 进后台/重置时不再自愈扫描，避免后台空耗电；回前台会由 startScan 重新拉起
+        cancelIdleRecovery()
+        // 不取消 pendingConnectRunnable：stopScan 常用于「切后台 / 退出配对页 / 扫描重试」，
+        // 这些场景不该打断正在发起的 GATT 连接。旧实现在此取消后，状态会永久停在 CONNECTING
+        // （看门狗原本是在延迟 Runnable 内部才启动的，Runnable 被取消后无人兜底）。
+        // 真正的连接取消统一由 disconnectAndReset() / connect() 自身负责。
         val scanner = bluetoothAdapter?.bluetoothLeScanner ?: return
         try {
             scanner.stopScan(scanCallback)
@@ -866,6 +940,29 @@ class BleScaleClient(private val context: Context) {
         // 2. 立即置为 CONNECTING，阻止后续广播包触发多次连接
         _connectionState.value = ConnectionState.CONNECTING
 
+        // 3. 【关键】连接看门狗必须在这里、在置为 CONNECTING 后立刻挂上，
+        //    绝不能放进 250ms 延迟的 connectRunnable 内部：一旦该任务被取消（切后台、
+        //    重复 startScan 等），看门狗也一同消失，状态将永久停在 CONNECTING，
+        //    界面一直显示「正在建立连接」却再无任何重试。看门狗独立在外，任何情况下
+        //    都能把卡死的连接拉回 IDLE 并恢复扫描。
+        connectTimeoutRunnable?.let { handler.removeCallbacks(it) }
+        val connectWatchdog = Runnable {
+            if (_connectionState.value == ConnectionState.CONNECTING) {
+                AppLogger.w(TAG, "GATT 连接超时 (10s)，关闭链路并回退扫描")
+                try {
+                    bluetoothGatt?.disconnect()
+                    bluetoothGatt?.close()
+                } catch (e: Exception) {}
+                bluetoothGatt = null
+                pendingConnectRunnable?.let { handler.removeCallbacks(it) }
+                pendingConnectRunnable = null
+                _connectionState.value = ConnectionState.IDLE
+                startScan()
+            }
+        }
+        connectTimeoutRunnable = connectWatchdog
+        handler.postDelayed(connectWatchdog, 10000L)
+
         pendingConnectRunnable?.let { handler.removeCallbacks(it) }
         val connectRunnable = Runnable {
             if (_connectionState.value != ConnectionState.CONNECTING) return@Runnable
@@ -880,25 +977,6 @@ class BleScaleClient(private val context: Context) {
             bluetoothGatt = null
 
             AppLogger.i(TAG, "正在发起 GATT 连接 (延迟 250ms 防射频冲突): ${device.address}...")
-
-            // Cancel previous connection watchdog
-            connectTimeoutRunnable?.let { handler.removeCallbacks(it) }
-
-            // 8-second watchdog: if GATT doesn't establish, close GATT & fall back to scan
-            val timeoutRunnable = Runnable {
-                if (_connectionState.value == ConnectionState.CONNECTING) {
-                    AppLogger.w(TAG, "GATT 连接超时 (8s)，回退并重新启动 LE 扫描...")
-                    try {
-                        bluetoothGatt?.disconnect()
-                        bluetoothGatt?.close()
-                    } catch (e: Exception) {}
-                    bluetoothGatt = null
-                    _connectionState.value = ConnectionState.IDLE
-                    startScan()  // 回退到扫描，重新发现设备
-                }
-            }
-            connectTimeoutRunnable = timeoutRunnable
-            handler.postDelayed(timeoutRunnable, 8000L)  // 8000ms = 8秒超时
 
             // 发起 GATT 连接；Android M（API 23）及以上强制指定 LE 传输通道以提高稳定性
             bluetoothGatt = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
@@ -1456,6 +1534,11 @@ class BleScaleClient(private val context: Context) {
                 _impedance.value = 0.0
                 _lockedMeasurement.value = null
 
+                // 兜底巡检：下方各分支的延时 startScan 若因条件变化落空，巡检仍能恢复扫描
+                if (!isPairingMode && !lastPairedMac.isNullOrEmpty()) {
+                    scheduleIdleRecovery(6000L)
+                }
+
                 if (wasPreviouslyConnected) {
                     // 场景 1：设备已完成称重，秤端自动休眠断开（常见 status: 19 远端用户终止、8 超时等）
                     // 此为体脂秤标准节能行为，绝对不是连接故障！立即重置重试计数，并恢复扫描等待下次上秤
@@ -1510,6 +1593,7 @@ class BleScaleClient(private val context: Context) {
                             startScan()
                         }
                     }, 1000L)
+                    scheduleIdleRecovery(6000L)
                 }
             }
         }

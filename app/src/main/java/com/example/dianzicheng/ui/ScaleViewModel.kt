@@ -1519,6 +1519,13 @@ class ScaleViewModel(
         AppLogger.i(TAG, "退出配对模式，重置扫描状态")
         bleClient.stopScan()
         bleClient.isPairingMode = false
+        // 配对模式一退出就恢复常规扫描：不必等 UI 的 ensureScanning 触发时机，
+        // 避免「已绑定设备但扫描没起来 → 界面停在就绪却连不上」的空窗。
+        val mac = bleClient.lastPairedMac ?: _uiState.value.pairedDeviceMac
+        if (!mac.isNullOrEmpty() && bleClient.isBluetoothEnabled() &&
+            bleClient.connectionState.value == BleScaleClient.ConnectionState.IDLE) {
+            startScanning()
+        }
     }
 
     override fun onCleared() {

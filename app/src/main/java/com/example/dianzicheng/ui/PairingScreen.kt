@@ -143,9 +143,12 @@ fun PairingScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            if (uiState.connection == BleScaleClient.ConnectionState.SCANNING) {
-                viewModel.stopPairingScan()
-            }
+            // 无条件重置配对模式：旧实现只在 SCANNING 时才重置，若扫描失败停在 IDLE
+            // 就退出配对页，isPairingMode 会残留为 true，之后 scanCallback 永远走
+            // 「配对模式只收集不连接」分支，界面显示「就绪」却再也不会自动连接已绑定的秤。
+            // stopPairingScan 内部已判断 !isPairingMode 直接返回，重复调用无副作用，
+            // 也不会影响刚刚绑定成功（manualConnect 已把 isPairingMode 置 false）的连接。
+            viewModel.stopPairingScan()
         }
     }
 
