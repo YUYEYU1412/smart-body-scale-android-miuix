@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -13,21 +15,32 @@ android {
         applicationId = "com.example.dianzicheng"
         minSdk = 26
         targetSdk = 36
-        versionCode = 24
-        versionName = "2.2.5"
+        versionCode = 25
+        versionName = "2.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // 本地分发用签名：debug.keystore 仅用于让 release 包可直接安装到本机，
-    // 解决 debug 包运行时 JIT 导致的启动/切页卡顿（实测 release 帧耗时降到 debug 的 1/3）。
-    // 正式上架请替换为自己的正式密钥，不要把正式密钥提交到仓库。
+    // 正式签名凭据放在仓库外的 local.properties（已被 .gitignore 忽略），不进入版本库。
+    // 未配置凭据时回退到 debug.keystore，方便其他人 clone 后直接构建本地包。
+    val releaseSigning = Properties().apply {
+        val f = rootProject.file("local.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
     signingConfigs {
         create("release") {
-            storeFile = file(System.getProperty("user.home") + "/.android/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+            val storePath = releaseSigning.getProperty("release.storeFile")
+            if (!storePath.isNullOrBlank()) {
+                storeFile = file(storePath)
+                storePassword = releaseSigning.getProperty("release.storePassword")
+                keyAlias = releaseSigning.getProperty("release.keyAlias")
+                keyPassword = releaseSigning.getProperty("release.keyPassword")
+            } else {
+                storeFile = file(System.getProperty("user.home") + "/.android/debug.keystore")
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
         }
     }
 

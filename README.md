@@ -255,3 +255,9 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 
 ### 3. 版本与验证
 `versionCode 23` / `versionName 2.2.0`；构建与单元测试通过；真机验证首屏阶段、指标详情跳转与 tab 切换、成员胶囊显示。
+
+## v2.3.0
+
+`versionCode 25` / `versionName 2.3.0`。汇总 v2.2.5 的全部改动（锁定包即落库、kg/斤 切换、体脂失败置灰、首页底栏重叠修复、release 包性能修复），不含本地桌面小组件。
+
+本版起使用独立正式 release 签名密钥（凭据存于仓库外 `local.properties`，不进 Git）。**从 GitHub 上的 v2.2.5 升级需先卸载旧版再安装**；本地称重记录请先通过应用内 WebDAV 备份导出。详见 [CHANGELOG.md](CHANGELOG.md)。
