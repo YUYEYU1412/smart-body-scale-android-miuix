@@ -1318,11 +1318,18 @@ class BleScaleClient(private val context: Context) {
                             protocolName = "${MultiScalePacketParser.PROTOCOL_AFU_B1_AF45} 测量结束"
                         )
                     }
-                    // 仅在本次会话已测得并锁定实时体重、且 0x54 记录体重匹配时，提取 [13..14] 阻抗
-                    af45RecordStreak == 1 && af45HasLiveWeightInSession && _isStable.value && _weight.value >= 3.0 -> {
+                    // 仅在本次会话已测得并锁定实时体重、且 0x54 记录体重接近时，提取 [13..14] 阻抗。
+                    // 【修复薄荷 B1 无法测体脂】原实现有两个缺陷：
+                    // 1. 只在第 1 帧 0x54 尝试提取，一旦该帧体重不达标就永久错过（后续帧不再尝试）。
+                    //    实测薄荷 B1 测量结束会连发 3 帧 0x54，阻抗都在 [13..14]，应逐帧尝试直到判定结束。
+                    // 2. 体重容差 0.15kg 过严：0x54 记录帧存的是秤内部最终值，与实时锁定示数常有偏差。
+                    //    实测实时锁定 55.85kg、记录帧 55.50kg，差 0.35kg，导致 511Ω 有效阻抗被丢弃。
+                    //    放宽到 2kg（已由 af45HasLiveWeightInSession + _isStable 保证是本次真人测量，
+                    //    宽松匹配不会误采上一次的历史记录阻抗）。
+                    af45RecordStreak < AF45_RECORD_STREAK_END && af45HasLiveWeightInSession && _isStable.value && _weight.value >= 3.0 -> {
                         val rec = MultiScalePacketParser.parseAfuB1Af45Record(data)
                         if (rec != null && rec.isLocked && rec.impedanceOhm != null &&
-                            kotlin.math.abs(rec.weightKg - _weight.value) <= 0.15
+                            kotlin.math.abs(rec.weightKg - _weight.value) <= 2.0
                         ) {
                             MultiScalePacketParser.ParsedScaleData(
                                 weightKg = 0.0,
