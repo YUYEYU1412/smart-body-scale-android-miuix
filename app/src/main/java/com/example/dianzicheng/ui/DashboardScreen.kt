@@ -3,6 +3,7 @@ package com.example.dianzicheng.ui
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -15,6 +16,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -56,9 +58,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
@@ -69,6 +71,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import com.example.dianzicheng.data.ble.BleScaleClient
 import com.example.dianzicheng.domain.BodyMeasurement
 import com.example.dianzicheng.domain.FamilyMember
@@ -486,6 +491,75 @@ private const val DISPLAY_MIN_CHANGE = 0.01f
 private const val FINAL_CHANGE = 0.02f
 
 /**
+ * 晕染流光光晕：多层柔光径向渐变以不同相位缓慢漂移、相互叠加，形成类似极光的晕染感。
+ * 不使用硬边高光弧，避免看起来像一圈细线。独立 Composable 让逐帧动画只重绘光晕本身。
+ */
+@Composable
+private fun FlowingAura(
+    diameter: Dp,
+    baseAlpha: Float,
+    scale: Float,
+    active: Boolean
+) {
+    val flow = rememberInfiniteTransition(label = "auraFlow")
+    val phase by flow.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (active) 6200 else 11000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "auraFlowPhase"
+    )
+    val primary = MiuixTheme.colorScheme.primary
+    val cyan = hyperPalette.accentCyan
+    val blue = hyperPalette.accentBlue
+
+    Canvas(modifier = Modifier.size(diameter)) {
+        val canvas = this.size
+        val w = canvas.width
+        val h = canvas.height
+        val base = maxOf(w, h) / 2f * scale
+        val a = phase * 2f * PI.toFloat()
+
+        fun softBlob(cx: Float, cy: Float, radius: Float, color: Color, alpha: Float) {
+            drawCircle(
+                center = Offset(cx, cy),
+                radius = radius,
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        color.copy(alpha = alpha),
+                        color.copy(alpha = alpha * 0.45f),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, cy),
+                    radius = radius
+                )
+            )
+        }
+
+        // 中央底色：始终以数字中心为圆心，保证「圆圈」与数字同心
+        softBlob(w / 2f, h / 2f, base, primary, baseAlpha)
+        // 三团不同颜色/相位的柔光缓慢游走，叠加出晕染流动感
+        softBlob(
+            w * (0.44f + 0.10f * cos(a)),
+            h * (0.44f + 0.09f * sin(a)),
+            base * 0.78f, cyan, baseAlpha * 0.60f
+        )
+        softBlob(
+            w * (0.57f + 0.09f * cos(a + 2.1f)),
+            h * (0.56f + 0.10f * sin(a + 1.4f)),
+            base * 0.70f, blue, baseAlpha * 0.50f
+        )
+        softBlob(
+            w * (0.50f + 0.08f * cos(a + 4.0f)),
+            h * (0.48f + 0.08f * sin(a + 3.1f)),
+            base * 0.62f, primary, baseAlpha * 0.38f
+        )
+    }
+}
+
+/**
  * 中央体重显示：呼吸光晕 + 超大数字 + 三段式测量进度条。
  */
 @Composable
@@ -583,15 +657,8 @@ private fun WeightHero(
         animationSpec = motionDp,
         label = "heroShiftY"
     )
-    // 光晕/细环按「数字字形」的实测中心对齐，而不是 Row 包围盒中心：
-    // 单位文字比数字小且底部有 padding，Row 中心会比数字视觉中心偏低。
-    var digitCenterPx by remember { mutableStateOf(0f) }
-    val auraShift = if (digitCenterPx > 0f && heroTopPx > 0f) {
-        val heroCenterRootPx = heroTopPx + with(density) { heroHeight.toPx() } / 2f
-        with(density) { (digitCenterPx - heroCenterRootPx).toDp() }
-    } else {
-        contentShiftY
-    }
+    // 光晕、细环与数字放进同一个居中容器，三者共享容器中心，
+    // 不再各自计算偏移，从结构上避免累积误差导致圆心偏高。
     // 字号/光晕/细环一起做尺寸过渡，出结果时是「整体收拢上移」，不是尺寸硬跳
     val fontSize by animateFloatAsState(
         targetValue = if (isCompact) 64f else 82f,
@@ -623,58 +690,40 @@ private fun WeightHero(
             .onGloballyPositioned { heroTopPx = it.positionInRoot().y },
         contentAlignment = Alignment.Center
     ) {
-        // 外圈光晕：与数字行共用 contentShiftY 偏移，
-        // 这样圆心恒等于数字的垂直中心（旧版漏了这个偏移，圆圈重心比数字高 24dp）
+        // 光晕、细环、数字共用同一个居中容器：容器中心就是圆心，也就是数字中心。
+        // 三者一起随 contentShiftY 移动，出结果时整体上移，不再各自算偏移。
         Box(
-            modifier = Modifier
-                .size(auraSize)
-                .offset(y = auraShift)
-                .graphicsLayer {
-                    scaleX = auraScale
-                    scaleY = auraScale
-                }
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            MiuixTheme.colorScheme.primary.copy(
-                                alpha = if (isMeasuring || isStable) 0.20f else 0.10f
-                            ),
-                            Color.Transparent
-                        )
-                    )
-                )
-        )
-        // 细环：同样跟随数字行偏移，保证与光晕同心
-        Box(
-            modifier = Modifier
-                .size(ringSize)
-                .offset(y = auraShift)
-                .clip(CircleShape)
-                .background(Color.Transparent)
-        )
-
-        // 数字行：居中主体，整体上移/下移由 contentShiftY 驱动（出结果时上移）
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            modifier = Modifier.offset(y = contentShiftY)
+            modifier = Modifier.offset(y = contentShiftY),
+            contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = String.format("%.2f", display.toDouble()),
-                fontSize = fontSize.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (weight > 0) MiuixTheme.colorScheme.onBackground
-                else MiuixTheme.colorScheme.onSurfaceContainerVariant.copy(alpha = 0.45f),
-                modifier = Modifier.onGloballyPositioned {
-                    digitCenterPx = it.positionInRoot().y + it.size.height / 2f
-                }
+            FlowingAura(
+                diameter = auraSize,
+                baseAlpha = if (isMeasuring || isStable) 0.26f else 0.18f,
+                scale = auraScale,
+                active = isMeasuring || isStable
             )
-            Text(
-                text = unit.label,
-                fontSize = unitFontSize.sp,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
-                modifier = Modifier.padding(bottom = (unitFontSize * 0.6f).dp, start = 6.dp)
+            Box(
+                modifier = Modifier
+                    .size(ringSize)
+                    .clip(CircleShape)
+                    .background(Color.Transparent)
             )
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = String.format("%.2f", display.toDouble()),
+                    fontSize = fontSize.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (weight > 0) MiuixTheme.colorScheme.onBackground
+                    else MiuixTheme.colorScheme.onSurfaceContainerVariant.copy(alpha = 0.45f)
+                )
+                Text(
+                    text = unit.label,
+                    fontSize = unitFontSize.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                    modifier = Modifier.padding(bottom = (unitFontSize * 0.6f).dp, start = 6.dp)
+                )
+            }
         }
 
         // 阶段文字 + 进度条：挂在数字行下方，不参与居中计算
