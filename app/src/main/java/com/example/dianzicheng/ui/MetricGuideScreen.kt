@@ -76,7 +76,7 @@ fun MetricGuideScreen(
         MetricCatalog.evaluate(current, it, sex, age, weightKg, heightCm)
     }
     val value = values[current]?.let { WeightFormatter.displayValue(it, current, unit) }
-    // issue #1：按当前评级取针对性建议；无评级时回退到指标通用建议
+    // 按当前评级取针对性建议；无评级时回退到指标通用建议
     val (exerciseText, dietText) = evaluation?.let {
         MetricCatalog.adviceFor(current, it.band.tone)
     } ?: (ref.exerciseAdvice to ref.dietAdvice)

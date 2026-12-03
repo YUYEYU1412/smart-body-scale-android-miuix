@@ -315,7 +315,7 @@ class ZeppLifeSyncManager(
             var resp = client.newCall(buildRequest(userId, appToken)).execute()
             var respStr = resp.body?.string().orEmpty()
 
-            // issue #1：Token 过期（HTTP 401/403，如 invalid token）时自动用账号密码刷新一次再重试，
+            // Token 过期（HTTP 401/403，如 invalid token）时自动用账号密码刷新一次再重试，
             // 避免此前配置成功后偶发「invalid token」导致同步失败。
             if (resp.code == 401 || resp.code == 403) {
                 AppLogger.w("ZeppSync", "Token 已失效(HTTP ${resp.code}: $respStr)，尝试用账号密码刷新后重试…")

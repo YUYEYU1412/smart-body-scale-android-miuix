@@ -445,7 +445,7 @@ class WebDavManager(private val dao: ScaleDao) {
                 val nameToLocalId = existingMembers
                     .groupBy { it.name.trim() }
                     .mapValues { (_, list) -> list.first().id }
-                // issue #1 评论：同名合并时保留本地成员的出生日期/身高/性别等资料，
+                // 同名合并时保留本地成员的出生日期/身高/性别等资料，
                 // 避免云端缺字段时用默认值（出生日期 2000-01-01 ≈ 20 岁）覆盖本地真实年龄。
                 val localById = existingMembers.associateBy { it.id }
                 // 记录「导入 id → 合并后的本地 id」映射，用于后续校正测量记录的 memberId
