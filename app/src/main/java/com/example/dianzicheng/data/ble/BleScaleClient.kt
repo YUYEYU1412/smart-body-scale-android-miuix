@@ -908,6 +908,7 @@ class BleScaleClient(private val context: Context) {
         finalLockReached = false
         af45RecordStreak = 0
         af45HasLiveWeightInSession = false
+        af45ImpedanceEmitted = false
     }
 
     // -------------------------------------------------------------------------
@@ -1194,6 +1195,9 @@ class BleScaleClient(private val context: Context) {
     /** 当前连接会话是否已收到过有效实时体重（>= 3 kg），防止误读上秤前旧 0x54 记录里的阻抗。 */
     private var af45HasLiveWeightInSession = false
 
+    /** 本次上秤是否已从 0x54 记录帧采信并发过阻抗，避免连发的 3 帧重复触发落库。下秤/新会话时重置。 */
+    private var af45ImpedanceEmitted = false
+
     /** 连续多少帧 0x54 记录帧（约 700 ms 一帧）视为测量结束。 */
     private val AF45_RECORD_STREAK_END = 3
 
@@ -1303,7 +1307,13 @@ class BleScaleClient(private val context: Context) {
         val scaleResult = when {
             rawResult != null && rawResult.protocolName == MultiScalePacketParser.PROTOCOL_AFU_B1_AF45 -> {
                 af45RecordStreak = 0
-                if (rawResult.weightKg >= 3.0) af45HasLiveWeightInSession = true
+                if (rawResult.weightKg >= 3.0) {
+                    af45HasLiveWeightInSession = true
+                } else {
+                    // 实时体重归零 = 用户下秤，开启下一轮测量前重置本轮的阻抗采信标志
+                    af45ImpedanceEmitted = false
+                    af45HasLiveWeightInSession = false
+                }
                 rawResult
             }
             MultiScalePacketParser.isAfuB1Af45RecordFrame(data) -> {
@@ -1329,12 +1339,31 @@ class BleScaleClient(private val context: Context) {
                     af45RecordStreak < AF45_RECORD_STREAK_END && af45HasLiveWeightInSession && _isStable.value && _weight.value >= 3.0 -> {
                         val rec = MultiScalePacketParser.parseAfuB1Af45Record(data)
                         if (rec != null && rec.isLocked && rec.impedanceOhm != null &&
-                            kotlin.math.abs(rec.weightKg - _weight.value) <= 2.0
+                            kotlin.math.abs(rec.weightKg - _weight.value) <= 2.0 &&
+                            !af45ImpedanceEmitted
                         ) {
+                            // 【关键修复】0x54 记录帧是秤端已经算好的最终结果（体重 + 双路阻抗）。
+                            // 绝不能只写进 _impedance StateFlow 等下秤落库：紧接着到来的第 3 帧
+                            // 「测量结束」空载帧会把 _impedance 清零（见 1391 行分支），导致落库仍是 0Ω。
+                            // 改为像 AFU 0x02/D6 锁定包一样，主动发出一个「带阻抗的锁定测量」，
+                            // 复用上层 handleLockedMeasurement 的立即落库 / 延迟补写路径（含 session 去重），
+                            // 体重用本次实时锁定值（记录帧体重可能差 1kg 以上），阻抗用记录帧解析值。
+                            af45ImpedanceEmitted = true
+                            val lockedWeight = _weight.value
+                            val imp = rec.impedanceOhm
+                            _lockedMeasurement.value = LockedMeasurement(
+                                sequence = ++lockedSequence,
+                                weightKg = lockedWeight,
+                                impedanceOhm = imp
+                            )
+                            AppLogger.i(
+                                TAG,
+                                "AFU-B1 记录帧采信阻抗并发出锁定测量: 体重=${String.format(Locale.US, "%.2f", lockedWeight)}kg (记录帧 ${String.format(Locale.US, "%.2f", rec.weightKg)}kg), 阻抗=${imp.toInt()}Ω -> 立即落库完整体脂"
+                            )
                             MultiScalePacketParser.ParsedScaleData(
                                 weightKg = 0.0,
                                 isStable = true,
-                                impedanceOhm = rec.impedanceOhm,
+                                impedanceOhm = imp,
                                 protocolName = "${MultiScalePacketParser.PROTOCOL_AFU_B1_AF45} 阻抗"
                             )
                         } else null
@@ -1529,6 +1558,7 @@ class BleScaleClient(private val context: Context) {
                 qnFinishAckSent = false
                 af45RecordStreak = 0
                 af45HasLiveWeightInSession = false
+                af45ImpedanceEmitted = false
                 finalLockReached = false
 
                 // 区分是"正常测量完成后的设备休眠断开"还是"连接发起阶段的握手失败"
