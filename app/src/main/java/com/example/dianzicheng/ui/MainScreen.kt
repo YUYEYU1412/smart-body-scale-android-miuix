@@ -30,7 +30,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -122,6 +124,27 @@ fun MainScreen(
     val currentRoute = navBackStackEntry?.destination?.route
     val isMainRoute = currentRoute == "main"
 
+    // 导航防抖：600ms 内不重复 navigate，且已在目标页则忽略，避免连点压入多个同页。
+    var lastNavClickMs by remember { mutableLongStateOf(0L) }
+    fun navigateOnce(route: String) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastNavClickMs < 600L) return
+        if (currentRoute == route) return
+        lastNavClickMs = now
+        navController.navigate(route)
+    }
+
+    /**
+     * 安全返回：只有导航栈存在上级时才 popBackStack。
+     *
+     * 白屏根因：快速连点「绑定 → 返回」时配对页返回回调被重复触发，第一次 pop 已回到 main
+     * （栈内只剩 main），第二次 pop 把栈底 main 也弹出，导航栈变空导致 NavHost 无内容显示，
+     * 且无法自恢复只能重开 App。这里在 pop 前检查是否还有上级，杜绝误弹栈底首页。
+     */
+    fun popOnce() {
+        if (navController.previousBackStackEntry != null) navController.popBackStack()
+    }
+
     // 玻璃采样源：录制「背景光晕 + 页面内容」，底栏与下拉面板从中取像素做模糊
     val pageBackdrop = rememberLayerBackdrop()
     // 玻璃下拉菜单宿主：面板必须画在采样节点之外，否则自引用导致原生崩溃
@@ -209,10 +232,10 @@ fun MainScreen(
                                     scaleViewModel = scaleViewModel,
                                     historyViewModel = historyViewModel,
                                     profileViewModel = profileViewModel,
-                                    onNavigateToPairing = { navController.navigate("pairing") },
-                                    onNavigateToRecords = { navController.navigate("records") },
-                                    onNavigateToDetail = { id -> navController.navigate("detail/$id") },
-                                    onNavigateToMetric = { route -> navController.navigate(route) }
+                                    onNavigateToPairing = { navigateOnce("pairing") },
+                                    onNavigateToRecords = { navigateOnce("records") },
+                                    onNavigateToDetail = { id -> navigateOnce("detail/$id") },
+                                    onNavigateToMetric = { route -> navigateOnce(route) }
                                 )
                                 }
                             }
@@ -220,8 +243,8 @@ fun MainScreen(
                                 CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
                                 HistoryRecordsScreen(
                                     viewModel = historyViewModel,
-                                    onNavigateBack = { navController.popBackStack() },
-                                    onNavigateToDetail = { id -> navController.navigate("detail/$id") }
+                                    onNavigateBack = { popOnce() },
+                                    onNavigateToDetail = { id -> navigateOnce("detail/$id") }
                                 )
                                 }
                             }
@@ -234,8 +257,8 @@ fun MainScreen(
                                 MeasurementDetailScreen(
                                     measurementId = id,
                                     viewModel = historyViewModel,
-                                    onNavigateBack = { navController.popBackStack() },
-                                    onNavigateToMetric = { route -> navController.navigate(route) }
+                                    onNavigateBack = { popOnce() },
+                                    onNavigateToMetric = { route -> navigateOnce(route) }
                                 )
                                 }
                             }
@@ -262,7 +285,7 @@ fun MainScreen(
                                         age = age,
                                         weightKg = weightKg,
                                         heightCm = heightCm,
-                                        onNavigateBack = { navController.popBackStack() },
+                                        onNavigateBack = { popOnce() },
                                         unit = weightUnit
                                     )
                                 }
@@ -271,8 +294,8 @@ fun MainScreen(
                                 CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
                                 PairingScreen(
                                     viewModel = scaleViewModel,
-                                    onPairingComplete = { navController.popBackStack() },
-                                    onNavigateBack = { navController.popBackStack() }
+                                    onPairingComplete = { popOnce() },
+                                    onNavigateBack = { popOnce() }
                                 )
                                 }
                             }

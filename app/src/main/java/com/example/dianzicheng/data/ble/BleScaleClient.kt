@@ -616,6 +616,16 @@ class BleScaleClient(private val context: Context) {
     /** 扫描失败连续重试计数 */
     private var scanRetryCount = 0
 
+    /**
+     * 上次真正向系统下达 startScan 的时间戳。
+     *
+     * Android（尤其 MIUI/HyperOS）对 BLE 扫描有频控：短时间内反复 startScan/stopScan
+     * 会被系统静默限流——不回调 onScanFailed、也不下发任何广播，界面显示「正在寻找」
+     * 却永远搜不到设备，直到退到后台冷却一段时间后恢复。反复进出配对页正是高频启停场景，
+     * 因此这里记录时间戳，在 [MIN_SCAN_RESTART_INTERVAL_MS] 内的重复启动直接跳过。
+     */
+    private var lastRealScanStartMs = 0L
+
     /** GATT 连接超时看门狗 Runnable，10 秒内未完成连接则回退到扫描状态。 */
     private var connectTimeoutRunnable: Runnable? = null
 
@@ -683,6 +693,17 @@ class BleScaleClient(private val context: Context) {
         // 若当前已在扫描中且连接状态也是 SCANNING，无需重复销毁与重建扫描器，避免触发系统频控
         if (isScanning && _connectionState.value == ConnectionState.SCANNING) {
             AppLogger.d(TAG, "BLE 扫描已处于运行状态，无需重复启动")
+            return
+        }
+
+        // 【防频控】距离上次真正 startScan 不足最短间隔时，不重复向系统申请扫描。
+        // 反复进出配对页会在 1 秒内产生多轮 stop+start，被系统限流后既不回调错误也不下发广播，
+        // 表现为「一直正在寻找但搜不到」，退后台冷却才恢复。这里直接复用在跑的扫描即可。
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastRealScanStartMs < MIN_SCAN_RESTART_INTERVAL_MS &&
+            _connectionState.value == ConnectionState.SCANNING
+        ) {
+            AppLogger.d(TAG, "距上次启动扫描不足 ${MIN_SCAN_RESTART_INTERVAL_MS}ms，跳过以免触发系统频控")
             return
         }
 
@@ -773,6 +794,7 @@ class BleScaleClient(private val context: Context) {
             scanner.startScan(null, settings, scanCallback)
             isScanning = true
             scanRetryCount = 0
+            lastRealScanStartMs = android.os.SystemClock.elapsedRealtime()
             // 扫描跑起来后维持健康巡检，一旦静默死亡可自动重启
             scheduleIdleRecovery(5000L)
         } catch (e: Exception) {
@@ -793,6 +815,13 @@ class BleScaleClient(private val context: Context) {
         isPairingMode = true
         _discoveredScales.value = emptyList()
         _discoveredDevice.value = null
+        // 配对/常规扫描共用同一个无过滤器 scanCallback，仅在回调里按 isPairingMode 分流。
+        // 若扫描已在运行，直接复用，不必 stop+start —— 反复进出配对页产生的密集启停会触发
+        // 系统 BLE 频控（静默不下发广播），正是「多进几次就搜不到、退后台又恢复」的根因。
+        if (isScanning) {
+            AppLogger.i(TAG, "已有扫描在运行，配对列表直接复用该扫描，避免重启触发系统频控")
+            return
+        }
         startScan()
     }
 
@@ -838,6 +867,27 @@ class BleScaleClient(private val context: Context) {
      * 若当前状态为 [ConnectionState.SCANNING]，则将状态重置为 [ConnectionState.IDLE]。
      * 如果调用时扫描已停止，忽略异常静默处理。
      */
+    /**
+     * 退出配对页时调用：只切回常规监听模式，不真正停止 BLE 扫描。
+     *
+     * 扫描回调本就按 isPairingMode 分流（配对=收集候选列表；常规=自动连已绑定设备），
+     * 因此关闭配对模式无需重启射频。旧实现 stopScan()+startScanning() 连停带起，
+     * 反复进出配对页会密集启停、触发系统频控，表现为多进几次就搜不到秤。
+     */
+    fun exitPairingMode() {
+        isPairingMode = false
+        _discoveredScales.value = emptyList()
+        AppLogger.i(TAG, "退出配对模式，切回常规自动连接监听")
+        // 不 stopScan：配对与常规监听共用同一扫描回调，仅按 isPairingMode 分流，
+        // 扫描在跑就直接复用，避免退出/进入配对页时反复 stop/start。
+        if (!isScanning && !lastPairedMac.isNullOrEmpty()) {
+            AppLogger.i(TAG, "退出配对模式：当前无扫描在跑，补启一次常规扫描")
+            startScan()
+        } else if (!lastPairedMac.isNullOrEmpty()) {
+            scheduleIdleRecovery(5000L)
+        }
+    }
+
     fun stopScan() {
         isScanning = false
         // 进后台/重置时不再自愈扫描，避免后台空耗电；回前台会由 startScan 重新拉起
@@ -1743,6 +1793,9 @@ class BleScaleClient(private val context: Context) {
 
     companion object {
         private const val TAG_C = "BleScaleClient"
+
+        /** 两次真正 startScan 之间的最短间隔，低于此值一律跳过以规避系统 BLE 频控 */
+        private const val MIN_SCAN_RESTART_INTERVAL_MS = 1200L
 
         /** 支持的体脂秤/体重秤服务 UUID 集合，用于广播过滤与服务匹配 */
         val SUPPORTED_SERVICE_UUIDS: Set<UUID> = setOf(
