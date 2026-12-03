@@ -60,6 +60,8 @@ class LocalBackupManager(
             val nameToLocalId = existingMembers
                 .groupBy { it.name.trim() }
                 .mapValues { (_, list) -> list.first().id }
+            // issue #1 评论：同名合并保留本地成员资料，避免导入缺字段覆盖本地真实年龄
+            val localById = existingMembers.associateBy { it.id }
             val idRemap = HashMap<String, String>()
 
             val mergedMembers = payload.members
@@ -67,7 +69,8 @@ class LocalBackupManager(
                 .map { imported ->
                     val mergedId = nameToLocalId[imported.name.trim()] ?: imported.id
                     idRemap[imported.id] = mergedId
-                    imported.copy(id = mergedId)
+                    // 同名成员直接复用本地实体（保留出生日期/身高/性别等），否则用导入实体
+                    localById[mergedId] ?: imported.copy(id = mergedId)
                 }
                 .distinctBy { it.id }
 
@@ -96,6 +99,6 @@ class LocalBackupManager(
 
     private companion object {
         // 与 app/build.gradle.kts 的 versionName 保持一致；仅作为备份元信息，不参与校验。
-        const val APP_VERSION = "2.3.6"
+        const val APP_VERSION = "2.4.0"
     }
 }

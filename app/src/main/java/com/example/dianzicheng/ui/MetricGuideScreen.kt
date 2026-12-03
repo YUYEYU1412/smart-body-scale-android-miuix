@@ -1,6 +1,7 @@
 package com.example.dianzicheng.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,6 +76,10 @@ fun MetricGuideScreen(
         MetricCatalog.evaluate(current, it, sex, age, weightKg, heightCm)
     }
     val value = values[current]?.let { WeightFormatter.displayValue(it, current, unit) }
+    // issue #1：按当前评级取针对性建议；无评级时回退到指标通用建议
+    val (exerciseText, dietText) = evaluation?.let {
+        MetricCatalog.adviceFor(current, it.band.tone)
+    } ?: (ref.exerciseAdvice to ref.dietAdvice)
 
     Column(
         modifier = modifier
@@ -207,7 +214,7 @@ fun MetricGuideScreen(
                 SectionTitle("运动建议")
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = ref.exerciseAdvice,
+                    text = exerciseText,
                     fontSize = 13.sp,
                     lineHeight = 20.sp,
                     color = MiuixTheme.colorScheme.onSurfaceContainerVariant
@@ -223,7 +230,7 @@ fun MetricGuideScreen(
                 SectionTitle("饮食建议")
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = ref.dietAdvice,
+                    text = dietText,
                     fontSize = 13.sp,
                     lineHeight = 20.sp,
                     color = MiuixTheme.colorScheme.onSurfaceContainerVariant
@@ -313,6 +320,27 @@ internal fun bandToneColor(tone: Int): Color {
 }
 
 /**
+ * 指示条游标：黑色实心倒三角，还原小米健康的样式——尖端朝下指向当前值位置。
+ * 三角宽约 14dp、高约 9dp，圆角尖端做轻微平滑处理。
+ */
+@Composable
+private fun RangePointer(
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(0f, 0f)
+            lineTo(w, 0f)
+            lineTo(w / 2f, h)
+            close()
+        }
+        drawPath(path = path, color = Color.Black, style = Fill)
+    }
+}
+
+/**
  * 独立的分段彩色参考区间条（供历史趋势页「健康参考」使用）。
  *
  * @param reference 指标参考定义
@@ -327,29 +355,36 @@ fun MetricRangeBarStandalone(
     Column(modifier = Modifier.fillMaxWidth()) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(20.dp)) {
             val barWidth = maxWidth
-            Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                reference.bands.forEach { band ->
-                    val from = band.min.coerceIn(reference.scaleMin, reference.scaleMax)
-                    val to = band.max.coerceIn(reference.scaleMin, reference.scaleMax)
-                    val weight = ((to - from) / span).coerceAtLeast(0.0).toFloat()
-                    if (weight > 0f) {
-                        Box(
-                            modifier = Modifier
-                                .weight(weight)
-                                .height(12.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(bandToneColor(band.tone).copy(alpha = 0.85f))
-                        )
+            // 与指标详情一致：外层统一圆角裁剪，各段无缝拼接成一条连续色带
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .height(12.dp)
+                    .clip(RoundedCornerShape(6.dp))
+            ) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    reference.bands.forEach { band ->
+                        val from = band.min.coerceIn(reference.scaleMin, reference.scaleMax)
+                        val to = band.max.coerceIn(reference.scaleMin, reference.scaleMax)
+                        val weight = ((to - from) / span).coerceAtLeast(0.0).toFloat()
+                        if (weight > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(weight)
+                                    .height(12.dp)
+                                    .background(bandToneColor(band.tone).copy(alpha = 0.85f))
+                            )
+                        }
                     }
                 }
             }
-            Box(
+            // 游标：黑色倒三角，尖端指向色条当前值位置
+            RangePointer(
                 modifier = Modifier
-                    .offset(x = (barWidth * progress.coerceIn(0f, 1f)) - 2.dp, y = 0.dp)
-                    .width(4.dp)
-                    .height(18.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(MiuixTheme.colorScheme.onSurfaceContainer)
+                    .offset(x = (barWidth * progress.coerceIn(0f, 1f)) - 7.dp, y = 0.dp)
+                    .width(14.dp)
+                    .height(9.dp)
             )
         }
         Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
@@ -407,16 +442,14 @@ private fun MetricRangeBar(
                     }
                 }
             }
-            // 游标：细竖线指示当前值位置，不再覆盖彩色条
+            // 游标：黑色实心倒三角，尖端朝下指向色条当前值位置（还原小米健康样式）
             if (evaluation != null) {
                 val cursorX = (barWidth * evaluation.progress.coerceIn(0f, 1f))
-                Box(
+                RangePointer(
                     modifier = Modifier
-                        .offset(x = cursorX - 2.dp, y = 0.dp)
-                        .width(4.dp)
-                        .height(18.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(MiuixTheme.colorScheme.onSurfaceContainer)
+                        .offset(x = cursorX - 7.dp, y = 0.dp)
+                        .width(14.dp)
+                        .height(9.dp)
                 )
             }
         }

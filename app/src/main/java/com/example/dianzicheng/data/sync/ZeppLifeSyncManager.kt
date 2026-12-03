@@ -304,24 +304,48 @@ class ZeppLifeSyncManager(
             }
             val recordsArray = JSONArray().apply { put(recordJson) }
 
-            val uploadUrl = "https://api-mifit.zepp.com/users/$userId/members/-1/weightRecords"
-
-            val request = Request.Builder()
-                .url(uploadUrl)
-                .header("apptoken", appToken)
+            fun buildRequest(uid: String, token: String): Request = Request.Builder()
+                .url("https://api-mifit.zepp.com/users/$uid/members/-1/weightRecords")
+                .header("apptoken", token)
                 .header("User-Agent", defaultUserAgent)
                 .header("Content-Type", "application/json")
                 .post(recordsArray.toString().toRequestBody("application/json".toMediaType()))
                 .build()
 
-            val resp = client.newCall(request).execute()
-            val respStr = resp.body?.string() ?: ""
+            var resp = client.newCall(buildRequest(userId, appToken)).execute()
+            var respStr = resp.body?.string().orEmpty()
+
+            // issue #1：Token 过期（HTTP 401/403，如 invalid token）时自动用账号密码刷新一次再重试，
+            // 避免此前配置成功后偶发「invalid token」导致同步失败。
+            if (resp.code == 401 || resp.code == 403) {
+                AppLogger.w("ZeppSync", "Token 已失效(HTTP ${resp.code}: $respStr)，尝试用账号密码刷新后重试…")
+                resp.close()
+                var refreshed = false
+                val account = preferenceManager.zeppLifeAccount.first()
+                val password = preferenceManager.zeppLifePassword.first()
+                if (account.isNotBlank() && password.isNotBlank()) {
+                    val relogin = loginOrVerify(account, password, "", "")
+                    if (relogin.isSuccess) {
+                        val pair = relogin.getOrThrow()
+                        userId = pair.first
+                        appToken = pair.second
+                        preferenceManager.saveZeppLifeConfig(account, password, appToken, userId)
+                        refreshed = true
+                    }
+                }
+                if (refreshed) {
+                    resp = client.newCall(buildRequest(userId, appToken)).execute()
+                    respStr = resp.body?.string().orEmpty()
+                }
+            }
 
             if (resp.isSuccessful) {
                 AppLogger.i("ZeppSync", "Zepp Life 体重同步成功: 体重=${weightKg}kg, 响应=$respStr")
+                resp.close()
                 Result.success("同步成功")
             } else {
                 AppLogger.w("ZeppSync", "Zepp Life 体重同步返回错误(HTTP ${resp.code}): $respStr")
+                resp.close()
                 Result.failure(Exception("HTTP ${resp.code}: $respStr"))
             }
         } catch (e: Exception) {
