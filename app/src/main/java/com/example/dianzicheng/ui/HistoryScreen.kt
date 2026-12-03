@@ -1169,9 +1169,8 @@ fun HistoryRecordsScreen(
         HyperPageHeroHeader(
             icon = Icons.Rounded.ReceiptLong,
             title = "数字记录明细",
-            // 副标题给「范围」，实时状态交给下面的状态条，避免两处都说「最近一次」
-            subtitle = if (latest == null) "还没有测量记录"
-            else "共 ${filteredHistory.size} 条记录 · $filterLabel",
+            // 副标题只给「范围」，条数交给下面状态条统一显示，避免多处重复
+            subtitle = if (latest == null) "还没有测量记录" else filterLabel,
             heroKey = HeroKeys.RECORDS,
             onBack = onNavigateBack,
             actions = {
@@ -1232,7 +1231,7 @@ fun HistoryRecordsScreen(
                 Spacer(Modifier.height(10.dp))
             }
 
-            HyperSectionLabel("$filterLabel（${filteredHistory.size}）")
+            HyperSectionLabel(filterLabel)
 
             Spacer(Modifier.height(6.dp))
 

@@ -327,6 +327,8 @@ internal fun bandToneColor(tone: Int): Color {
 private fun RangePointer(
     modifier: Modifier = Modifier
 ) {
+    // 在 Composable 作用域取色：深色模式 onBackground 为浅色、浅色模式为深色，箭头随主题反色
+    val pointerColor = MiuixTheme.colorScheme.onBackground
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -336,7 +338,7 @@ private fun RangePointer(
             lineTo(w / 2f, h)
             close()
         }
-        drawPath(path = path, color = Color.Black, style = Fill)
+        drawPath(path = path, color = pointerColor, style = Fill)
     }
 }
 

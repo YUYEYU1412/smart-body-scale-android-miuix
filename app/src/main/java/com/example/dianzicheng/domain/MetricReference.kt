@@ -158,9 +158,11 @@ object MetricCatalog {
     )
 
     private fun muscleReference(sex: Sex, weightKg: Double): MetricReference {
-        // 肌肉量占体重比例：男性约 45~55%，女性约 35~45%
-        val ratioLow = if (sex == Sex.MALE) 0.40 else 0.32
-        val ratioHigh = if (sex == Sex.MALE) 0.55 else 0.45
+        // 【口径修正】本 App 的「肌肉量」= 去脂体重 − 骨量，即含水分的去脂软组织（总肌肉量），
+        // 并非「骨骼肌量」。健康成人去脂软组织约占体重 70~86%（男）/ 66~80%（女），
+        // 该值与体脂率此消彼长：体脂率处于健康区间时，肌肉量自然落在标准区间。
+        val ratioLow = if (sex == Sex.MALE) 0.70 else 0.66
+        val ratioHigh = if (sex == Sex.MALE) 0.86 else 0.80
         val low = weightKg * ratioLow
         val high = weightKg * ratioHigh
         return MetricReference(
@@ -170,11 +172,11 @@ object MetricCatalog {
                 MetricBand(low, high, "标准", 1),
                 MetricBand(high, Double.MAX_VALUE, "偏高", 2),
             ),
-            scaleMin = (weightKg * 0.25).roundToInt().toDouble(),
-            scaleMax = (weightKg * 0.70).roundToInt().toDouble(),
-            explanation = "体脂秤显示的「肌肉量」是通过生物电阻抗估算的体重中除脂肪、骨量以外的去脂软组织总量，包含骨骼肌，也包含内脏平滑肌、心肌及肌肉中的水分与结缔组织等，并不等同于单纯的骨骼肌重量。参考范围按体重比例估算：男性约占 40~55%，女性约占 32~45%。",
-            analysis = "肌肉量充足有助于提高基础代谢、保护关节与骨骼；肌肉量偏低（肌少症风险）与乏力、跌倒风险相关，老年人尤其需要关注。该值为电阻抗估算的去脂软组织，会随身体水分波动，宜长期观察趋势而非单次绝对值。",
-            exerciseAdvice = "每周 2~3 次抗阻训练（深蹲、俯卧撑、弹力带、哑铃），循序渐进增加负荷，并保证蛋白质摄入促进肌肉合成。",
+            scaleMin = (weightKg * 0.50).roundToInt().toDouble(),
+            scaleMax = (weightKg * 0.95).roundToInt().toDouble(),
+            explanation = "体脂秤显示的「肌肉量」是生物电阻抗估算的体重中除脂肪、骨量以外的去脂软组织总量，包含骨骼肌、内脏平滑肌、心肌及肌肉中的水分与结缔组织，并不等同于骨骼肌重量。其占体重比例健康成人男性约 70~86%、女性约 66~80%（因体脂率此消彼长）。",
+            analysis = "肌肉量充足有助于维持基础代谢、保护关节与骨骼；该值偏低通常与体脂偏高或年龄增长导致的肌肉流失有关（肌少症风险），老年人尤其需要关注。偏高多见于体脂较低、经常抗阻训练或身体水分较多者，一般无需担心。该值为电阻抗估算、随水分波动，宜固定时间测量看长期趋势而非单次绝对值。",
+            exerciseAdvice = "每周 2~3 次抗阻训练（深蹲、俯卧撑、弹力带、哑铃），循序渐进增加负荷，并保证蛋白质摄入维持肌肉。",
             dietAdvice = "保证每日优质蛋白摄入（约 1.0~1.2g/kg 体重），来源包括蛋、奶、鱼、瘦肉和豆制品，配合适量碳水化合物支持训练。",
         )
     }
