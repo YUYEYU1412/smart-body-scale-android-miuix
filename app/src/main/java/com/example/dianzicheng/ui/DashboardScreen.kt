@@ -980,6 +980,7 @@ private fun MetricCell(
     val palette = hyperPalette
     Column(
         modifier = modifier
+            .height(82.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(palette.trackBackground)
             .clickable(
@@ -988,7 +989,8 @@ private fun MetricCell(
                 onClick = onClick
             )
             .padding(vertical = 10.dp, horizontal = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Text(
             text = label,
@@ -1003,20 +1005,19 @@ private fun MetricCell(
             color = MiuixTheme.colorScheme.onSurfaceContainer,
             maxLines = 1
         )
-        if (status != null) {
-            Spacer(Modifier.height(3.dp))
-            val color = when (status) {
-                "标准" -> palette.accentGreen
-                "偏低", "偏瘦", "注意" -> palette.accentOrange
-                else -> palette.accentRed
-            }
-            Text(
-                text = status,
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = color
-            )
+        // 状态行始终占位：有标签显示文字，无标签留空，保证六格高度完全一致（issue 反馈 BMI 偏高出一截）
+        Spacer(Modifier.height(3.dp))
+        val color = when (status) {
+            "标准" -> palette.accentGreen
+            "偏低", "偏瘦", "注意" -> palette.accentOrange
+            else -> palette.accentRed
         }
+        Text(
+            text = status ?: "",
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = color
+        )
     }
 }
 

@@ -445,6 +445,9 @@ class WebDavManager(private val dao: ScaleDao) {
                 val nameToLocalId = existingMembers
                     .groupBy { it.name.trim() }
                     .mapValues { (_, list) -> list.first().id }
+                // issue #1 评论：同名合并时保留本地成员的出生日期/身高/性别等资料，
+                // 避免云端缺字段时用默认值（出生日期 2000-01-01 ≈ 20 岁）覆盖本地真实年龄。
+                val localById = existingMembers.associateBy { it.id }
                 // 记录「导入 id → 合并后的本地 id」映射，用于后续校正测量记录的 memberId
                 val idRemap = HashMap<String, String>()
 
@@ -456,19 +459,25 @@ class WebDavManager(private val dao: ScaleDao) {
                     val importedId = obj.optString("id").ifBlank { java.util.UUID.randomUUID().toString() }
                     val importedName = obj.optString("name").ifBlank { "未命名" }
 
-                    // 同名合并：本地已有同名成员时复用其 id；否则保留导入 id
+                    // 同名合并：本地已有同名成员时复用其 id，并保留本地资料（年龄/身高/性别），
+                    // 防止云端备份缺字段时用默认值把本地成员年龄改成约 20 岁。
                     val mergedId = nameToLocalId[importedName.trim()] ?: importedId
                     idRemap[importedId] = mergedId
 
+                    val localMember = localById[mergedId]
                     importedMembers.add(
-                        MemberEntity(
-                            id = mergedId,
-                            name = importedName,
-                            sex = sexEnum,
-                            heightCm = obj.optDouble("heightCm", 170.0),
-                            birthDateEpochMs = obj.optLong("birthDateEpochMs", 946656000000L),
-                            referenceWeightKg = obj.optDouble("referenceWeightKg", 0.0)
-                        )
+                        if (localMember != null) {
+                            localMember
+                        } else {
+                            MemberEntity(
+                                id = mergedId,
+                                name = importedName,
+                                sex = sexEnum,
+                                heightCm = obj.optDouble("heightCm", 170.0),
+                                birthDateEpochMs = obj.optLong("birthDateEpochMs", 946656000000L),
+                                referenceWeightKg = obj.optDouble("referenceWeightKg", 0.0)
+                            )
+                        }
                     )
                 }
 

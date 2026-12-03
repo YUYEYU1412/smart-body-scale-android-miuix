@@ -143,7 +143,8 @@ fun calculateTrendStatistics(
     metric: HistoryMetric,
     timeRange: HistoryTimeRange,
     memberName: String,
-    unit: WeightUnit = WeightUnit.KG
+    unit: WeightUnit = WeightUnit.KG,
+    isMale: Boolean? = null
 ): TrendStatistics {
     val inRange = timeRange.filter(measurements)
     val points = inRange
@@ -182,30 +183,47 @@ fun calculateTrendStatistics(
     val rangeEndStr = mmDdFormat.format(Date(now))
     val dateRangeText = if (rangeStartStr == rangeEndStr) rangeStartStr else "$rangeStartStr-$rangeEndStr"
 
+    // issue #1：文案结构统一为「当前指标值 + 趋势描述 + 推荐值/标准值」，突出当前值。
+    fun pct(v: Double) = String.format(Locale.getDefault(), "%.1f", v)
+    // 身高用于把 BMI 标准区间换算为理想体重区间
+    val heightM = (latest.first.heightCmUsed.takeIf { it > 0 } ?: 0.0) / 100.0
     val healthTip = when (metric) {
         HistoryMetric.WEIGHT -> {
-            when {
-                change < -0.3 -> "较期初减重 ${WeightFormatter.format(abs(change), unit)} ${unit.label}，减脂成效显著，继续保持健康饮食与规律运动！"
-                change > 0.3 -> "较期初增加 ${WeightFormatter.format(change, unit)} ${unit.label}，建议关注热量摄入与日常代谢。"
-                else -> "体重处于平稳波动区间（波动在 ±${WeightFormatter.format(0.3, unit, 1)} ${unit.label} 内），代谢稳定，维持良好！"
+            val current = metric.format(latest.second, unit)
+            val trend = when {
+                change < -0.3 -> "较期初下降 ${WeightFormatter.format(abs(change), unit)}${unit.label}，减脂成效显著，继续保持！"
+                change > 0.3 -> "较期初上升 ${WeightFormatter.format(change, unit)}${unit.label}，建议关注热量摄入与日常代谢。"
+                else -> "处于平稳波动区间（±${WeightFormatter.format(0.3, unit, 1)} ${unit.label}），代谢稳定，维持良好！"
             }
+            val ref = if (heightM in 1.0..2.2) {
+                "理想体重参考：${WeightFormatter.format(18.5 * heightM * heightM, unit, 0)}~${WeightFormatter.format(24.0 * heightM * heightM, unit, 0)}${unit.label}。"
+            } else ""
+            "当前体重 $current，$trend$ref"
         }
         HistoryMetric.BMI -> {
             val bmiVal = latest.second
-            when {
-                bmiVal < 18.5 -> "当前 BMI ${String.format(Locale.getDefault(), "%.1f", bmiVal)}（偏瘦），建议适当增加优质蛋白与能量摄入。"
-                bmiVal in 18.5..23.9 -> "当前 BMI ${String.format(Locale.getDefault(), "%.1f", bmiVal)}（标准），身体状态非常理想！"
-                bmiVal in 24.0..27.9 -> "当前 BMI ${String.format(Locale.getDefault(), "%.1f", bmiVal)}（微胖/超重），建议结合有氧运动合理控制体重。"
-                else -> "当前 BMI ${String.format(Locale.getDefault(), "%.1f", bmiVal)}（偏高），建议科学规划减脂计划并规律作息。"
+            val status = when {
+                bmiVal < 18.5 -> "偏瘦"
+                bmiVal < 24.0 -> "正常"
+                bmiVal < 28.0 -> "偏胖"
+                else -> "肥胖"
             }
+            val trend = when {
+                change < -0.2 -> "较期初下降 ${pct(abs(change))}"
+                change > 0.2 -> "较期初上升 ${pct(change)}"
+                else -> "近期保持稳定"
+            }
+            "当前 BMI ${pct(bmiVal)}（$status），$trend；根据中国成人标准，18.5~24 为正常 BMI 范围。"
         }
         HistoryMetric.BODY_FAT -> {
             val fatVal = latest.second
-            when {
-                change < -0.5 -> "体脂率较期初下降 ${String.format(Locale.getDefault(), "%.1f", abs(change))}%，肌肉线条更加紧致，体态持续向好！"
-                change > 0.5 -> "体脂率有所上升，建议适当提升力量训练与有氧代谢。"
-                else -> "当前体脂率 ${String.format(Locale.getDefault(), "%.1f", fatVal)}%，体成分指标保持相对稳定。"
+            val trend = when {
+                change < -0.5 -> "较期初下降 ${pct(abs(change))}%，肌肉线条更紧致，体态持续向好！"
+                change > 0.5 -> "较期初上升 ${pct(change)}%，建议适当提升力量训练与有氧代谢。"
+                else -> "近期保持稳定，体成分维持良好！"
             }
+            val ref = if (isMale == true) "男性推荐体脂率：10~20%。" else if (isMale == false) "女性推荐体脂率：18~28%。" else ""
+            "当前体脂率 ${pct(fatVal)}%，$trend$ref"
         }
     }
 
@@ -265,7 +283,10 @@ fun HistoryScreen(
     val currentMemberName = currentMember?.name ?: "全部成员"
 
     val stats = remember(memberFilteredHistory, selectedMetric, selectedTimeRange, currentMemberName) {
-        calculateTrendStatistics(memberFilteredHistory, selectedMetric, selectedTimeRange, currentMemberName, unit = weightUnit)
+        calculateTrendStatistics(
+            memberFilteredHistory, selectedMetric, selectedTimeRange, currentMemberName,
+            unit = weightUnit, isMale = currentMember?.let { it.sex == Sex.MALE }
+        )
     }
 
     if (showMemberSheet) {
@@ -514,8 +535,9 @@ fun HistoryContent(
             HyperCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
                 Column {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        // issue #1：突出当前值——「最新/当前」放首位并强调，期初移到第二位
+                        InsightCell("当前", stats.latest?.second?.let { selectedMetric.format(it, unit) } ?: "--", Modifier.weight(1f))
                         InsightCell("期初", stats.earliest?.second?.let { selectedMetric.format(it, unit) } ?: "--", Modifier.weight(1f))
-                        InsightCell("最新", stats.latest?.second?.let { selectedMetric.format(it, unit) } ?: "--", Modifier.weight(1f))
                         InsightCell("均值", if (stats.points.isNotEmpty()) selectedMetric.format(stats.average, unit) else "--", Modifier.weight(1f))
                         InsightCell(
                             "极差",
@@ -580,36 +602,7 @@ fun HistoryContent(
                         color = MiuixTheme.colorScheme.onSurfaceContainerVariant
                     )
 
-                    if (totalRecordCount > 0) {
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(palette.trackBackground)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = onRecordsClick
-                                )
-                                .padding(horizontal = 12.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "查看全部记录明细 ($totalRecordCount 条)",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.primary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MiuixTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
+                    // issue #1：去掉「查看全部记录明细」入口——顶部已有历史记录 tab，此处重复且突兀。
                 }
             }
         }
@@ -1601,6 +1594,15 @@ fun MeasurementDetailScreen(
         val detailSex = detailMember?.sex ?: Sex.MALE
         val detailValues = com.example.dianzicheng.domain.MetricKey.entries
             .associateWith { k -> com.example.dianzicheng.domain.MetricCatalog.valueOf(k, measurement) ?: 0.0 }
+        // issue #1：详情页指标格显示状态标签，按本条记录的性别/年龄/身高/体重评估所在区间
+        fun detailStatus(key: com.example.dianzicheng.domain.MetricKey): String? {
+            val v = detailValues[key] ?: return null
+            if (v <= 0.0) return null
+            return com.example.dianzicheng.domain.MetricCatalog.evaluate(
+                key = key, value = v, sex = detailSex, age = detailAge,
+                weightKg = measurement.weightKg, heightCm = detailHeightCm
+            ).band.label
+        }
         val onDetailMetricClick: (com.example.dianzicheng.domain.MetricKey) -> Unit = { key ->
             onNavigateToMetric(
                 buildMetricGuideRoute(key, detailValues, detailSex, detailAge, measurement.weightKg, detailHeightCm)
@@ -1663,18 +1665,18 @@ fun MeasurementDetailScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                        DetailCell("BMI", if (measurement.bmi > 0.0) String.format(Locale.getDefault(), "%.1f", measurement.bmi) else "--", Modifier.weight(1f)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.BMI) }
-                        DetailCell("体脂率", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.bodyFatPct) else "--", Modifier.weight(1f)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.BODY_FAT) }
-                        DetailCell("水分", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.waterPct) else "--", Modifier.weight(1f)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.WATER) }
+                        DetailCell("BMI", if (measurement.bmi > 0.0) String.format(Locale.getDefault(), "%.1f", measurement.bmi) else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.BMI)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.BMI) }
+                        DetailCell("体脂率", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.bodyFatPct) else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.BODY_FAT)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.BODY_FAT) }
+                        DetailCell("水分", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.waterPct) else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.WATER)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.WATER) }
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                        DetailCell("肌肉量", if (hasBia) "${WeightFormatter.format(measurement.muscleKg, weightUnit, 1)}${weightUnit.label}" else "--", Modifier.weight(1f)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.MUSCLE) }
-                        DetailCell("蛋白质", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.proteinPct) else "--", Modifier.weight(1f)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.PROTEIN) }
-                        DetailCell("骨量", if (hasBia) "${WeightFormatter.format(measurement.boneMassKg, weightUnit, 1)}${weightUnit.label}" else "--", Modifier.weight(1f)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.BONE) }
+                        DetailCell("肌肉量", if (hasBia) "${WeightFormatter.format(measurement.muscleKg, weightUnit, 1)}${weightUnit.label}" else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.MUSCLE)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.MUSCLE) }
+                        DetailCell("蛋白质", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.proteinPct) else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.PROTEIN)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.PROTEIN) }
+                        DetailCell("骨量", if (hasBia) "${WeightFormatter.format(measurement.boneMassKg, weightUnit, 1)}${weightUnit.label}" else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.BONE)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.BONE) }
                     }
 
                     if (measurement.ageUsed > 0 || measurement.algorithmId.isNotEmpty() ||
@@ -1713,6 +1715,17 @@ fun MeasurementDetailScreen(
                 }
             }
 
+            // 综合数据分析：完全离线，复用内置 MetricCatalog 的中国成人参考区间与建议
+            HealthAnalysisCard(
+                values = detailValues,
+                sex = detailSex,
+                age = detailAge,
+                weightKg = measurement.weightKg,
+                heightCm = detailHeightCm,
+                unit = weightUnit,
+                onMetricClick = onDetailMetricClick
+            )
+
             if (!hasBia) {
                 Spacer(Modifier.height(12.dp))
                 HyperPill(
@@ -1725,15 +1738,171 @@ fun MeasurementDetailScreen(
     }
 }
 
+/**
+ * 综合数据分析卡片（离线算法）。
+ * 复用 [MetricCatalog] 的参考区间与分档建议：列出需关注指标、正常范围、注意事项与建议运动/饮食，
+ * 依据为中国成人标准（BMI 18.5/24/28、体脂率按性别年龄），全部本地计算，无需联网。
+ */
+@Composable
+private fun HealthAnalysisCard(
+    values: Map<com.example.dianzicheng.domain.MetricKey, Double>,
+    sex: com.example.dianzicheng.domain.Sex,
+    age: Int,
+    weightKg: Double,
+    heightCm: Double,
+    unit: WeightUnit,
+    onMetricClick: (com.example.dianzicheng.domain.MetricKey) -> Unit
+) {
+    val palette = hyperPalette
+    val keys = com.example.dianzicheng.domain.MetricKey.entries
+
+    data class Item(
+        val key: com.example.dianzicheng.domain.MetricKey,
+        val valueText: String,
+        val status: String,
+        val tone: Int,
+        val normalRange: String,
+        val analysis: String,
+        val exercise: String,
+        val diet: String
+    )
+
+    val items = keys.mapNotNull { key ->
+        val v = values[key] ?: return@mapNotNull null
+        if (v <= 0.0) return@mapNotNull null
+        val ref = com.example.dianzicheng.domain.MetricCatalog.referenceFor(key, sex, age, weightKg, heightCm)
+        val ev = com.example.dianzicheng.domain.MetricCatalog.evaluate(key, v, sex, age, weightKg, heightCm)
+        val standardBand = ref.bands.firstOrNull { it.tone == 1 }
+        val normalRange = if (standardBand != null) {
+            fun fmt(x: Double): String = when (key) {
+                com.example.dianzicheng.domain.MetricKey.BMI -> String.format(Locale.getDefault(), "%.1f", x)
+                com.example.dianzicheng.domain.MetricKey.BODY_FAT,
+                com.example.dianzicheng.domain.MetricKey.WATER,
+                com.example.dianzicheng.domain.MetricKey.PROTEIN -> String.format(Locale.getDefault(), "%.0f%%", x)
+                else -> "${WeightFormatter.format(x, unit, 1)}${unit.label}"
+            }
+            val hi = if (standardBand.max == Double.MAX_VALUE) "以上" else fmt(standardBand.max)
+            "${fmt(standardBand.min)}~$hi"
+        } else "—"
+        val advice = com.example.dianzicheng.domain.MetricCatalog.adviceFor(key, ev.band.tone)
+        Item(
+            key = key,
+            valueText = when (key) {
+                com.example.dianzicheng.domain.MetricKey.BMI -> String.format(Locale.getDefault(), "%.1f", v)
+                com.example.dianzicheng.domain.MetricKey.BODY_FAT,
+                com.example.dianzicheng.domain.MetricKey.WATER,
+                com.example.dianzicheng.domain.MetricKey.PROTEIN -> String.format(Locale.getDefault(), "%.1f%%", v)
+                else -> "${WeightFormatter.format(v, unit, 1)}${unit.label}"
+            },
+            status = ev.band.label,
+            tone = ev.band.tone,
+            normalRange = normalRange,
+            analysis = ref.analysis,
+            exercise = advice.first,
+            diet = advice.second
+        )
+    }
+
+    val attention = items.filter { it.tone != 1 }
+
+    Spacer(Modifier.height(12.dp))
+    HyperCard(modifier = Modifier.fillMaxWidth()) {
+        Column {
+            Text(
+                text = "综合数据分析",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = MiuixTheme.colorScheme.onSurfaceContainer
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "依据中国成人标准离线评估，仅供参考，不构成医疗诊断。",
+                fontSize = 11.sp,
+                color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+            )
+            Spacer(Modifier.height(12.dp))
+
+            if (attention.isEmpty()) {
+                Text(
+                    text = "✅ 各项指标均在正常范围，继续保持规律作息与均衡饮食。",
+                    fontSize = 12.5.sp,
+                    lineHeight = 19.sp,
+                    color = palette.accentGreen
+                )
+            } else {
+                Text(
+                    text = "${attention.size} 项需关注：${attention.joinToString("、") { it.key.label }}",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.accentOrange
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+
+            attention.forEach { item ->
+                val toneColor = bandToneColor(item.tone)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.trackBackground)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onMetricClick(item.key) }
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(item.key.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            color = MiuixTheme.colorScheme.onSurfaceContainer)
+                        Spacer(Modifier.width(8.dp))
+                        Text("${item.valueText} · ${item.status}", fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold, color = toneColor)
+                        Spacer(Modifier.weight(1f))
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null,
+                            tint = MiuixTheme.colorScheme.onSurfaceContainerVariant, modifier = Modifier.size(16.dp))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text("正常范围：${item.normalRange}", fontSize = 11.5.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                    Spacer(Modifier.height(4.dp))
+                    Text("注意：${item.analysis}", fontSize = 11.5.sp, lineHeight = 17.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                    Spacer(Modifier.height(4.dp))
+                    Text("建议运动：${item.exercise}", fontSize = 11.5.sp, lineHeight = 17.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                    Spacer(Modifier.height(4.dp))
+                    Text("饮食：${item.diet}", fontSize = 11.5.sp, lineHeight = 17.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+
+            if (items.isNotEmpty()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "测量小提示：固定晨起空腹、如厕后赤脚测量，看趋势比单次数值更有意义。",
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun DetailCell(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
+    status: String? = null,
     onClick: (() -> Unit)? = null
 ) {
     Column(
         modifier = modifier
+            .height(72.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(hyperPalette.trackBackground)
             .then(
@@ -1745,21 +1914,33 @@ private fun DetailCell(
                     )
                 } else Modifier
             )
-            .padding(vertical = 12.dp, horizontal = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(vertical = 7.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Text(
             text = label,
             fontSize = 10.5.sp,
             color = MiuixTheme.colorScheme.onSurfaceContainerVariant
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(2.dp))
         Text(
             text = value,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             color = MiuixTheme.colorScheme.onSurfaceContainer,
             maxLines = 1
+        )
+        // issue #1：历史详情页保留「超重/肥胖/标准」等状态标签，便于直接判读数据。
+        // 状态行始终占位：无标签时留空，保证六格高度一致。
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = status ?: "",
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = bandToneColor(
+                com.example.dianzicheng.domain.MetricCatalog.bandToneFor(status ?: "")
+            )
         )
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -655,7 +656,7 @@ fun ProfileContent(
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
                         accent = palette.accentCyan,
                         title = "关于软件",
-                        summary = "版本 2.3.6 · 查看开源项目",
+                        summary = "版本 2.4.0 · 查看开源项目",
                         onClick = {
                             try {
                                 context.startActivity(
@@ -1349,7 +1350,12 @@ fun ZeppLifeConfigDialog(
                 .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
         }
     ) {
-        Column {
+        // issue #1：内容可滚动 + 键盘避让，避免 User ID 输入框被键盘遮挡
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
