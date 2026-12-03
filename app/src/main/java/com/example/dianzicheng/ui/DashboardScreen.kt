@@ -871,7 +871,24 @@ fun MeasurementResultCard(
 ) {
     val palette = hyperPalette
     val hasBia = measurement.impedanceOhm > 0.0 && measurement.bodyFatPct > 0.0
-    val isMale = availableMembers.firstOrNull { it.id == measurement.memberId }?.sex == Sex.MALE
+
+    // 与详情页共用 MetricCatalog 的参考区间：六格都按本条记录的性别/年龄/身高/体重评估所在区间，
+    // 避免首页只给 BMI/体脂/水分评级、下面三格空白。
+    val member = availableMembers.firstOrNull { it.id == measurement.memberId }
+    val age = measurement.ageUsed.takeIf { it > 0 } ?: 30
+    val heightCm = measurement.heightCmUsed.takeIf { it > 0 }
+        ?: member?.heightCm ?: 170.0
+    val sex = member?.sex ?: Sex.MALE
+    val values = com.example.dianzicheng.domain.MetricKey.entries
+        .associateWith { k -> com.example.dianzicheng.domain.MetricCatalog.valueOf(k, measurement) ?: 0.0 }
+    fun statusFor(key: com.example.dianzicheng.domain.MetricKey): String? {
+        val v = values[key] ?: return null
+        if (v <= 0.0) return null
+        return com.example.dianzicheng.domain.MetricCatalog.evaluate(
+            key = key, value = v, sex = sex, age = age,
+            weightKg = measurement.weightKg, heightCm = heightCm
+        ).band.label
+    }
 
     HyperCard(modifier = Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp)) {
         Column {
@@ -909,21 +926,21 @@ fun MeasurementResultCard(
                 MetricCell(
                     label = "BMI",
                     value = if (measurement.bmi > 0.0) String.format("%.1f", measurement.bmi) else "--",
-                    status = if (measurement.bmi > 0.0) getBmiStatus(measurement.bmi) else null,
+                    status = statusFor(com.example.dianzicheng.domain.MetricKey.BMI),
                     modifier = Modifier.weight(1f),
                     onClick = { onMetricClick(MetricKey.BMI) }
                 )
                 MetricCell(
                     label = "体脂率",
                     value = if (hasBia) String.format("%.1f%%", measurement.bodyFatPct) else "--",
-                    status = if (hasBia) getFatStatus(measurement.bodyFatPct, isMale) else null,
+                    status = statusFor(com.example.dianzicheng.domain.MetricKey.BODY_FAT),
                     modifier = Modifier.weight(1f),
                     onClick = { onMetricClick(MetricKey.BODY_FAT) }
                 )
                 MetricCell(
                     label = "水分",
                     value = if (hasBia) String.format("%.1f%%", measurement.waterPct) else "--",
-                    status = if (hasBia) (if (measurement.waterPct in 50.0..65.0) "标准" else "注意") else null,
+                    status = statusFor(com.example.dianzicheng.domain.MetricKey.WATER),
                     modifier = Modifier.weight(1f),
                     onClick = { onMetricClick(MetricKey.WATER) }
                 )
@@ -935,9 +952,21 @@ fun MeasurementResultCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-                MetricCell("肌肉量", if (hasBia) "${WeightFormatter.format(measurement.muscleKg, unit, 1)}${unit.label}" else "--", modifier = Modifier.weight(1f), onClick = { onMetricClick(MetricKey.MUSCLE) })
-                MetricCell("蛋白质", if (hasBia) String.format("%.1f%%", measurement.proteinPct) else "--", modifier = Modifier.weight(1f), onClick = { onMetricClick(MetricKey.PROTEIN) })
-                MetricCell("骨量", if (hasBia) "${WeightFormatter.format(measurement.boneMassKg, unit, 1)}${unit.label}" else "--", modifier = Modifier.weight(1f), onClick = { onMetricClick(MetricKey.BONE) })
+                MetricCell(
+                    "肌肉量", if (hasBia) "${WeightFormatter.format(measurement.muscleKg, unit, 1)}${unit.label}" else "--",
+                    status = statusFor(com.example.dianzicheng.domain.MetricKey.MUSCLE),
+                    modifier = Modifier.weight(1f), onClick = { onMetricClick(MetricKey.MUSCLE) }
+                )
+                MetricCell(
+                    "蛋白质", if (hasBia) String.format("%.1f%%", measurement.proteinPct) else "--",
+                    status = statusFor(com.example.dianzicheng.domain.MetricKey.PROTEIN),
+                    modifier = Modifier.weight(1f), onClick = { onMetricClick(MetricKey.PROTEIN) }
+                )
+                MetricCell(
+                    "骨量", if (hasBia) "${WeightFormatter.format(measurement.boneMassKg, unit, 1)}${unit.label}" else "--",
+                    status = statusFor(com.example.dianzicheng.domain.MetricKey.BONE),
+                    modifier = Modifier.weight(1f), onClick = { onMetricClick(MetricKey.BONE) }
+                )
             }
 
             Spacer(Modifier.height(12.dp))
@@ -980,7 +1009,7 @@ private fun MetricCell(
     val palette = hyperPalette
     Column(
         modifier = modifier
-            .height(82.dp)
+            .height(72.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(palette.trackBackground)
             .clickable(
@@ -988,35 +1017,33 @@ private fun MetricCell(
                 indication = null,
                 onClick = onClick
             )
-            .padding(vertical = 10.dp, horizontal = 6.dp),
+            .padding(vertical = 7.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Text(
             text = label,
-            fontSize = 11.sp,
+            fontSize = 10.5.sp,
             color = MiuixTheme.colorScheme.onSurfaceContainerVariant
         )
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(2.dp))
         Text(
             text = value,
-            fontSize = 15.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             color = MiuixTheme.colorScheme.onSurfaceContainer,
             maxLines = 1
         )
-        // 状态行始终占位：有标签显示文字，无标签留空，保证六格高度完全一致（issue 反馈 BMI 偏高出一截）
-        Spacer(Modifier.height(3.dp))
-        val color = when (status) {
-            "标准" -> palette.accentGreen
-            "偏低", "偏瘦", "注意" -> palette.accentOrange
-            else -> palette.accentRed
-        }
+        // 状态行始终占位：有标签显示文字，无标签留空，保证六格高度完全一致。
+        // 与详情页同色标（偏低蓝 / 标准绿 / 偏高橙 / 肥胖红），两处观感一致。
+        Spacer(Modifier.height(2.dp))
         Text(
             text = status ?: "",
             fontSize = 9.5.sp,
             fontWeight = FontWeight.SemiBold,
-            color = color
+            color = bandToneColor(
+                com.example.dianzicheng.domain.MetricCatalog.bandToneFor(status ?: "")
+            )
         )
     }
 }
@@ -1375,28 +1402,5 @@ private fun MemberOption(
                 modifier = Modifier.size(18.dp)
             )
         }
-    }
-}
-
-private fun getBmiStatus(bmi: Double): String = when {
-    bmi < 18.5 -> "偏瘦"
-    bmi < 24.0 -> "标准"
-    bmi < 28.0 -> "超重"
-    else -> "肥胖"
-}
-
-private fun getFatStatus(fat: Double, isMale: Boolean): String = if (isMale) {
-    when {
-        fat < 8.0 -> "偏低"
-        fat < 20.0 -> "标准"
-        fat < 25.0 -> "偏高"
-        else -> "肥胖"
-    }
-} else {
-    when {
-        fat < 17.0 -> "偏低"
-        fat < 30.0 -> "标准"
-        fat < 35.0 -> "偏高"
-        else -> "肥胖"
     }
 }
