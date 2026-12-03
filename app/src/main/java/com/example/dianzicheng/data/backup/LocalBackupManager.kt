@@ -60,7 +60,7 @@ class LocalBackupManager(
             val nameToLocalId = existingMembers
                 .groupBy { it.name.trim() }
                 .mapValues { (_, list) -> list.first().id }
-            // issue #1 评论：同名合并保留本地成员资料，避免导入缺字段覆盖本地真实年龄
+            // 同名合并保留本地成员资料，避免导入缺字段覆盖本地真实年龄
             val localById = existingMembers.associateBy { it.id }
             val idRemap = HashMap<String, String>()
 

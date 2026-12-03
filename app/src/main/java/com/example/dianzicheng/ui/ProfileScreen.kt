@@ -1350,7 +1350,7 @@ fun ZeppLifeConfigDialog(
                 .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
         }
     ) {
-        // issue #1：内容可滚动 + 键盘避让，避免 User ID 输入框被键盘遮挡
+        // 内容可滚动 + 键盘避让，避免 User ID 输入框被键盘遮挡
         Column(
             modifier = Modifier
                 .verticalScroll(rememberScrollState())

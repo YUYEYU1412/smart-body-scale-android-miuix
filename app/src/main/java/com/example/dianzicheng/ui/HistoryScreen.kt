@@ -183,7 +183,7 @@ fun calculateTrendStatistics(
     val rangeEndStr = mmDdFormat.format(Date(now))
     val dateRangeText = if (rangeStartStr == rangeEndStr) rangeStartStr else "$rangeStartStr-$rangeEndStr"
 
-    // issue #1：文案结构统一为「当前指标值 + 趋势描述 + 推荐值/标准值」，突出当前值。
+    // 文案结构统一为「当前指标值 + 趋势描述 + 推荐值/标准值」，突出当前值。
     fun pct(v: Double) = String.format(Locale.getDefault(), "%.1f", v)
     // 身高用于把 BMI 标准区间换算为理想体重区间
     val heightM = (latest.first.heightCmUsed.takeIf { it > 0 } ?: 0.0) / 100.0
@@ -535,7 +535,7 @@ fun HistoryContent(
             HyperCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
                 Column {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        // issue #1：突出当前值——「最新/当前」放首位并强调，期初移到第二位
+                        // 突出当前值——「最新/当前」放首位并强调，期初移到第二位
                         InsightCell("当前", stats.latest?.second?.let { selectedMetric.format(it, unit) } ?: "--", Modifier.weight(1f))
                         InsightCell("期初", stats.earliest?.second?.let { selectedMetric.format(it, unit) } ?: "--", Modifier.weight(1f))
                         InsightCell("均值", if (stats.points.isNotEmpty()) selectedMetric.format(stats.average, unit) else "--", Modifier.weight(1f))
@@ -602,7 +602,7 @@ fun HistoryContent(
                         color = MiuixTheme.colorScheme.onSurfaceContainerVariant
                     )
 
-                    // issue #1：去掉「查看全部记录明细」入口——顶部已有历史记录 tab，此处重复且突兀。
+                    // 去掉「查看全部记录明细」入口——顶部已有历史记录 tab，此处重复且突兀。
                 }
             }
         }
@@ -1594,7 +1594,7 @@ fun MeasurementDetailScreen(
         val detailSex = detailMember?.sex ?: Sex.MALE
         val detailValues = com.example.dianzicheng.domain.MetricKey.entries
             .associateWith { k -> com.example.dianzicheng.domain.MetricCatalog.valueOf(k, measurement) ?: 0.0 }
-        // issue #1：详情页指标格显示状态标签，按本条记录的性别/年龄/身高/体重评估所在区间
+        // 详情页指标格显示状态标签，按本条记录的性别/年龄/身高/体重评估所在区间
         fun detailStatus(key: com.example.dianzicheng.domain.MetricKey): String? {
             val v = detailValues[key] ?: return null
             if (v <= 0.0) return null
@@ -1931,7 +1931,7 @@ private fun DetailCell(
             color = MiuixTheme.colorScheme.onSurfaceContainer,
             maxLines = 1
         )
-        // issue #1：历史详情页保留「超重/肥胖/标准」等状态标签，便于直接判读数据。
+        // 历史详情页保留「超重/肥胖/标准」等状态标签，便于直接判读数据。
         // 状态行始终占位：无标签时留空，保证六格高度一致。
         Spacer(Modifier.height(2.dp))
         Text(
