@@ -116,7 +116,9 @@ fun DashboardScreen(
     viewModel: ScaleViewModel,
     modifier: Modifier = Modifier,
     onNavigateToPairing: () -> Unit = {},
-    onNavigateToMetric: (String) -> Unit = {}
+    onNavigateToMetric: (String) -> Unit = {},
+    onNavigateToDetail: (String) -> Unit = {},
+    onNavigateToBodyType: (String) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
@@ -138,9 +140,11 @@ fun DashboardScreen(
         onStartScan = { viewModel.startScanning() },
         onDismissAlert = { viewModel.dismissAlert() },
         onSelectMember = { viewModel.selectMember(it) },
-        onNavigateToPairing = onNavigateToPairing,
-        onNavigateToMetric = onNavigateToMetric,
-        onToastConsumed = { viewModel.consumeMeasuredToast() },
+    onNavigateToPairing = onNavigateToPairing,
+    onNavigateToMetric = onNavigateToMetric,
+    onNavigateToDetail = onNavigateToDetail,
+    onNavigateToBodyType = onNavigateToBodyType,
+    onToastConsumed = { viewModel.consumeMeasuredToast() },
         onConfirmSave = { viewModel.confirmPendingSave() },
         onDiscardSave = { viewModel.discardPendingSave() },
         modifier = modifier
@@ -155,6 +159,8 @@ fun DashboardContent(
     onSelectMember: (FamilyMember?) -> Unit,
     onNavigateToPairing: () -> Unit = {},
     onNavigateToMetric: (String) -> Unit = {},
+    onNavigateToDetail: (String) -> Unit = {},
+    onNavigateToBodyType: (String) -> Unit = {},
     onToastConsumed: () -> Unit = {},
     onConfirmSave: () -> Unit = {},
     onDiscardSave: () -> Unit = {},
@@ -214,13 +220,8 @@ fun DashboardContent(
     ) {
         HyperPageHeader(
             title = "体重秤",
-            subtitle = when (uiState.connection) {
-                BleScaleClient.ConnectionState.IDLE -> "准备就绪，站上秤面即可称重"
-                BleScaleClient.ConnectionState.SCANNING -> "正在寻找体脂秤…"
-                BleScaleClient.ConnectionState.CONNECTING -> "正在建立连接…"
-                BleScaleClient.ConnectionState.CONNECTED -> "已连接，请赤脚站上秤面"
-                BleScaleClient.ConnectionState.MEASURING -> "正在测量，请保持站立"
-            },
+            // 去掉原来的连接状态副标题（如「准备就绪，站上秤面即可称重」）：
+            // 该行在非就绪状态也常显示「就绪」，且下方已有连接状态提示条与「请赤脚站上秤面」，属冗余。
             modifier = Modifier.statusBarsPadding(),
             actions = {
                 HyperIconButton(
@@ -327,6 +328,17 @@ fun DashboardContent(
                             measurement = measurement,
                             availableMembers = uiState.availableMembers,
                             unit = uiState.weightUnit,
+                            onCardClick = { onNavigateToDetail(measurement.id) },
+                            onBodyTypeClick = {
+                                if (measurement.bodyFatPct > 0.0 && measurement.muscleKg > 0.0) {
+                                    onNavigateToBodyType(
+                                        buildBodyTypeRoute(
+                                            measurement.bodyFatPct, measurement.muscleKg,
+                                            measurement.weightKg, sex, age
+                                        )
+                                    )
+                                }
+                            },
                             onMetricClick = { key ->
                                 val values = com.example.dianzicheng.domain.MetricKey.entries
                                     .associateWith { k ->
@@ -867,7 +879,9 @@ fun MeasurementResultCard(
     measurement: BodyMeasurement,
     availableMembers: List<FamilyMember>,
     unit: WeightUnit = WeightUnit.KG,
-    onMetricClick: (MetricKey) -> Unit = {}
+    onMetricClick: (MetricKey) -> Unit = {},
+    onCardClick: () -> Unit = {},
+    onBodyTypeClick: () -> Unit = {}
 ) {
     val palette = hyperPalette
     val hasBia = measurement.impedanceOhm > 0.0 && measurement.bodyFatPct > 0.0
@@ -890,7 +904,12 @@ fun MeasurementResultCard(
         ).band.label
     }
 
-    HyperCard(modifier = Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp)) {
+    HyperCard(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp),
+        // 点击卡片空白处进入测量详情页；内部指标格有自己的 onClick，优先响应指标页
+        onClick = onCardClick
+    ) {
         Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -993,6 +1012,47 @@ fun MeasurementResultCard(
                     color = if (measurement.impedanceOhm > 0.0) MiuixTheme.colorScheme.onSurfaceContainer
                     else palette.accentOrange
                 )
+            }
+
+            // 体型标志：点击进入体型详情页查看解释（体脂率 × 肌肉量九宫格）
+            val bodyEval = if (hasBia) com.example.dianzicheng.ui.evaluateBodyType(
+                measurement.bodyFatPct, measurement.muscleKg, measurement.weightKg, sex, age
+            ) else null
+            if (bodyEval != null) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.accentGreen.copy(alpha = 0.10f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onBodyTypeClick
+                        )
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.Person,
+                        contentDescription = null,
+                        tint = palette.accentGreen,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("体型 · ${bodyEval.type.title}", fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurfaceContainer)
+                        Text("${bodyEval.type.fat.label} · ${bodyEval.type.muscle.label}",
+                            fontSize = 10.5.sp, color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                    }
+                    Icon(
+                        Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
         }
     }

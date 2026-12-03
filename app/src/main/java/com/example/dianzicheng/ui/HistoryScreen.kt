@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -15,6 +16,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.rounded.ArrowBackIos
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.ReceiptLong
@@ -68,10 +71,13 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -249,6 +255,8 @@ fun HistoryScreen(
     viewModel: HistoryViewModel,
     onNavigateToDetail: (String) -> Unit,
     onNavigateToRecords: () -> Unit = {},
+    onNavigateToMetric: (String) -> Unit = {},
+    onNavigateToBodyType: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val history by viewModel.history.collectAsState()
@@ -326,6 +334,9 @@ fun HistoryScreen(
             viewModel.markRecordsAsViewed()
             onNavigateToRecords()
         },
+        onDetailClick = onNavigateToDetail,
+        onMetricClick = { route -> onNavigateToMetric(route) },
+        onBodyTypeClick = onNavigateToBodyType,
         onSelectTimeRange = { viewModel.selectTimeRange(it) },
         onSelectMetric = { viewModel.selectMetric(it) },
         modifier = modifier
@@ -345,6 +356,9 @@ fun HistoryContent(
     onMemberClick: () -> Unit = {},
     onShareClick: () -> Unit = {},
     onRecordsClick: () -> Unit = {},
+    onDetailClick: (String) -> Unit = {},
+    onMetricClick: (String) -> Unit = {},
+    onBodyTypeClick: (String) -> Unit = {},
     onSelectTimeRange: (HistoryTimeRange) -> Unit = {},
     onSelectMetric: (HistoryMetric) -> Unit = {},
     modifier: Modifier = Modifier
@@ -602,7 +616,114 @@ fun HistoryContent(
                         color = MiuixTheme.colorScheme.onSurfaceContainerVariant
                     )
 
+                    // 联通性：点此进入当前指标的指标详情页，点测量记录进入测量详情页
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HyperPill(
+                            text = "查看${selectedMetric.label}指标详情",
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Rounded.Info,
+                            contentColor = MiuixTheme.colorScheme.primary,
+                            containerColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f),
+                            onClick = {
+                                stats.latest?.let { (m, v) ->
+                                    val sex = if (isMale == true) com.example.dianzicheng.domain.Sex.MALE
+                                    else com.example.dianzicheng.domain.Sex.FEMALE
+                                    val age = m.ageUsed.takeIf { it > 0 } ?: 30
+                                    val heightCm = m.heightCmUsed.takeIf { it > 0 } ?: 170.0
+                                    val values = com.example.dianzicheng.domain.MetricKey.entries
+                                        .associateWith { k ->
+                                            com.example.dianzicheng.domain.MetricCatalog.valueOf(k, m) ?: 0.0
+                                        }
+                                    onMetricClick(
+                                        buildMetricGuideRoute(
+                                            selectedMetric.toMetricKey(), values, sex, age,
+                                            m.weightKg, heightCm
+                                        )
+                                    )
+                                }
+                            }
+                        )
+                        HyperPill(
+                            text = "测量详情",
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Rounded.ReceiptLong,
+                            onClick = { stats.latest?.let { onDetailClick(it.first.id) } }
+                        )
+                    }
+
                     // 去掉「查看全部记录明细」入口——顶部已有历史记录 tab，此处重复且突兀。
+                }
+            }
+
+            // 体型卡：体脂率 × 肌肉量九宫格，点击进入体型详情页查看解释
+            stats.latest?.let { (latestMeasurement, _) ->
+                val sex = if (isMale == true) com.example.dianzicheng.domain.Sex.MALE
+                else com.example.dianzicheng.domain.Sex.FEMALE
+                val age = latestMeasurement.ageUsed.takeIf { it > 0 } ?: 30
+                val bodyEval = com.example.dianzicheng.ui.evaluateBodyType(
+                    latestMeasurement.bodyFatPct, latestMeasurement.muscleKg,
+                    latestMeasurement.weightKg, sex, age
+                )
+                if (bodyEval != null) {
+                    Spacer(Modifier.height(12.dp))
+                    HyperCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(16.dp),
+                        onClick = {
+                            onBodyTypeClick(
+                                com.example.dianzicheng.ui.buildBodyTypeRoute(
+                                    latestMeasurement.bodyFatPct, latestMeasurement.muscleKg,
+                                    latestMeasurement.weightKg, sex, age
+                                )
+                            )
+                        }
+                    ) {
+                        Column {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("体型", fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                                        color = MiuixTheme.colorScheme.onSurfaceContainer)
+                                    Spacer(Modifier.height(2.dp))
+                                    Text("体脂率 × 肌肉量九宫格", fontSize = 11.5.sp,
+                                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                                }
+                                Icon(
+                                    Icons.Rounded.ChevronRight, contentDescription = null,
+                                    tint = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(palette.accentGreen.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Person, contentDescription = null,
+                                        tint = palette.accentGreen, modifier = Modifier.size(26.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    Text(bodyEval.type.title, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                                        color = MiuixTheme.colorScheme.onSurfaceContainer)
+                                    Text("${bodyEval.type.fat.label} · ${bodyEval.type.muscle.label}",
+                                        fontSize = 11.5.sp, color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Text("点击查看 9 种体型判定标准与解释", fontSize = 11.5.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                        }
+                    }
                 }
             }
         }
@@ -1154,11 +1275,9 @@ fun HistoryRecordsScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         val latest = filteredHistory.firstOrNull()
-        val filterLabel = if (selectedMemberId == null || members.size <= 1) {
-            "全部记录"
-        } else {
-            members.firstOrNull { it.id == selectedMemberId }?.let { "成员 ${it.name}" } ?: "全部记录"
-        }
+        // 去掉「全部记录」字样：顶部状态条已显示「最近一次 … 共 N 条记录」，蓝色字已表达「全部」含义。
+        // 成员视图下仍保留「成员 XX」以区分筛选对象。
+        val filterLabel = members.firstOrNull { it.id == selectedMemberId }?.let { "成员 ${it.name}" }
         var listVisible by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
             // 首帧之后再放行，让列表有一次「淡入 + 上浮」，与配对页设备列表出现的节奏一致
@@ -1169,8 +1288,8 @@ fun HistoryRecordsScreen(
         HyperPageHeroHeader(
             icon = Icons.Rounded.ReceiptLong,
             title = "数字记录明细",
-            // 副标题只给「范围」，条数交给下面状态条统一显示，避免多处重复
-            subtitle = if (latest == null) "还没有测量记录" else filterLabel,
+            // 副标题只给「成员范围」；不再显示「全部记录」（状态条已表达共 N 条），无筛选时留空
+            subtitle = if (latest == null) "还没有测量记录" else (filterLabel ?: ""),
             heroKey = HeroKeys.RECORDS,
             onBack = onNavigateBack,
             actions = {
@@ -1231,9 +1350,8 @@ fun HistoryRecordsScreen(
                 Spacer(Modifier.height(10.dp))
             }
 
-            HyperSectionLabel(filterLabel)
-
-            Spacer(Modifier.height(6.dp))
+            // 删除第二处「全部记录」分区标签：状态条已表达「共 N 条记录」，成员筛选时顶部副标题也有「成员 XX」。
+            Spacer(Modifier.height(2.dp))
 
             if (selectionMode && filteredHistory.isNotEmpty()) {
                 Row(
@@ -1542,7 +1660,8 @@ fun MeasurementDetailScreen(
     measurementId: String,
     viewModel: HistoryViewModel,
     onNavigateBack: () -> Unit,
-    onNavigateToMetric: (String) -> Unit = {}
+    onNavigateToMetric: (String) -> Unit = {},
+    onNavigateToBodyType: (String) -> Unit = {}
 ) {
     val history by viewModel.history.collectAsState()
     val members by viewModel.members.collectAsState()
@@ -1725,6 +1844,62 @@ fun MeasurementDetailScreen(
                 onMetricClick = onDetailMetricClick
             )
 
+            // 体型卡：与首页/趋势页一致，点进体型详情页看九宫格判定与解释
+            val detailBodyEval = if (hasBia) com.example.dianzicheng.ui.evaluateBodyType(
+                measurement.bodyFatPct, measurement.muscleKg, measurement.weightKg, detailSex, detailAge
+            ) else null
+            if (detailBodyEval != null) {
+                Spacer(Modifier.height(12.dp))
+                HyperCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        onNavigateToBodyType(
+                            com.example.dianzicheng.ui.buildBodyTypeRoute(
+                                measurement.bodyFatPct, measurement.muscleKg,
+                                measurement.weightKg, detailSex, detailAge
+                            )
+                        )
+                    }
+                ) {
+                    Column {
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("体型", fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                                    color = MiuixTheme.colorScheme.onSurfaceContainer)
+                                Spacer(Modifier.height(2.dp))
+                                Text("体脂率 × 肌肉量九宫格", fontSize = 11.5.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                            }
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null,
+                                tint = MiuixTheme.colorScheme.onSurfaceContainerVariant, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.accentGreen.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.Person, contentDescription = null,
+                                    tint = palette.accentGreen, modifier = Modifier.size(26.dp))
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(detailBodyEval.type.title, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                                    color = MiuixTheme.colorScheme.onSurfaceContainer)
+                                Text("${detailBodyEval.type.fat.label} · ${detailBodyEval.type.muscle.label}",
+                                    fontSize = 11.5.sp, color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text("点击查看 9 种体型判定标准与解释", fontSize = 11.5.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                    }
+                }
+            }
+
             if (!hasBia) {
                 Spacer(Modifier.height(12.dp))
                 HyperPill(
@@ -1742,6 +1917,32 @@ fun MeasurementDetailScreen(
  * 复用 [MetricCatalog] 的参考区间与分档建议：列出需关注指标、正常范围、注意事项与建议运动/饮食，
  * 依据为中国成人标准（BMI 18.5/24/28、体脂率按性别年龄），全部本地计算，无需联网。
  */
+/**
+ * 详情页段落文字：标签 + 正文合为一段（不单独加粗，撤回 Canvas 方案）。
+ * 用 LineBreak 的 Strict 策略做中文标点避头（，。、！？：；等不出现在行首）。
+ */
+@Composable
+private fun BoldLabelText(
+    label: String,
+    body: String,
+    fontSize: androidx.compose.ui.unit.TextUnit = 11.5.sp,
+    lineHeight: androidx.compose.ui.unit.TextUnit = 17.sp
+) {
+    Text(
+        text = label + body,
+        fontSize = fontSize,
+        lineHeight = lineHeight,
+        color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+        style = TextStyle(
+            lineBreak = androidx.compose.ui.text.style.LineBreak(
+                strategy = androidx.compose.ui.text.style.LineBreak.Strategy.HighQuality,
+                strictness = androidx.compose.ui.text.style.LineBreak.Strictness.Strict,
+                wordBreak = androidx.compose.ui.text.style.LineBreak.WordBreak.Default
+            )
+        )
+    )
+}
+
 @Composable
 private fun HealthAnalysisCard(
     values: Map<com.example.dianzicheng.domain.MetricKey, Double>,
@@ -1862,18 +2063,14 @@ private fun HealthAnalysisCard(
                         Icon(Icons.Rounded.ChevronRight, contentDescription = null,
                             tint = MiuixTheme.colorScheme.onSurfaceContainerVariant, modifier = Modifier.size(16.dp))
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text("正常范围：${item.normalRange}", fontSize = 11.5.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
-                    Spacer(Modifier.height(4.dp))
-                    Text("注意：${item.analysis}", fontSize = 11.5.sp, lineHeight = 17.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
-                    Spacer(Modifier.height(4.dp))
-                    Text("建议运动：${item.exercise}", fontSize = 11.5.sp, lineHeight = 17.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
-                    Spacer(Modifier.height(4.dp))
-                    Text("饮食：${item.diet}", fontSize = 11.5.sp, lineHeight = 17.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                    Spacer(Modifier.height(8.dp))
+                    BoldLabelText("正常范围：", item.normalRange, fontSize = 11.5.sp)
+                    Spacer(Modifier.height(9.dp))
+                    BoldLabelText("注意：", item.analysis, fontSize = 11.5.sp)
+                    Spacer(Modifier.height(9.dp))
+                    BoldLabelText("运动建议：", item.exercise, fontSize = 11.5.sp)
+                    Spacer(Modifier.height(9.dp))
+                    BoldLabelText("饮食建议：", item.diet, fontSize = 11.5.sp)
                 }
                 Spacer(Modifier.height(8.dp))
             }

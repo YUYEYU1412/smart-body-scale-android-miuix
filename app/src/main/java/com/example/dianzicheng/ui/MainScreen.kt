@@ -235,7 +235,8 @@ fun MainScreen(
                                     onNavigateToPairing = { navigateOnce("pairing") },
                                     onNavigateToRecords = { navigateOnce("records") },
                                     onNavigateToDetail = { id -> navigateOnce("detail/$id") },
-                                    onNavigateToMetric = { route -> navigateOnce(route) }
+                                    onNavigateToMetric = { route -> navigateOnce(route) },
+                                    onNavigateToBodyType = { route -> navigateOnce(route) }
                                 )
                                 }
                             }
@@ -258,7 +259,8 @@ fun MainScreen(
                                     measurementId = id,
                                     viewModel = historyViewModel,
                                     onNavigateBack = { popOnce() },
-                                    onNavigateToMetric = { route -> navigateOnce(route) }
+                                    onNavigateToMetric = { route -> navigateOnce(route) },
+                                    onNavigateToBodyType = { route -> navigateOnce(route) }
                                 )
                                 }
                             }
@@ -287,6 +289,34 @@ fun MainScreen(
                                         heightCm = heightCm,
                                         onNavigateBack = { popOnce() },
                                         unit = weightUnit
+                                    )
+                                }
+                            }
+                            composable(
+                                route = "body-type?fat={fat}&muscle={muscle}&weight={weight}&sex={sex}&age={age}",
+                                arguments = listOf(
+                                    navArgument("fat") { type = NavType.StringType; defaultValue = "0" },
+                                    navArgument("muscle") { type = NavType.StringType; defaultValue = "0" },
+                                    navArgument("weight") { type = NavType.StringType; defaultValue = "0" },
+                                    navArgument("sex") { type = NavType.StringType; defaultValue = "1" },
+                                    navArgument("age") { type = NavType.StringType; defaultValue = "30" }
+                                )
+                            ) { backStackEntry ->
+                                val fat = backStackEntry.arguments?.getString("fat")?.toDoubleOrNull() ?: 0.0
+                                val muscle = backStackEntry.arguments?.getString("muscle")?.toDoubleOrNull() ?: 0.0
+                                val weight = backStackEntry.arguments?.getString("weight")?.toDoubleOrNull() ?: 0.0
+                                val sex = if (backStackEntry.arguments?.getString("sex") == "1")
+                                    com.example.dianzicheng.domain.Sex.MALE
+                                else com.example.dianzicheng.domain.Sex.FEMALE
+                                val age = backStackEntry.arguments?.getString("age")?.toIntOrNull() ?: 30
+                                CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
+                                    BodyTypeScreen(
+                                        bodyFatPct = fat,
+                                        muscleKg = muscle,
+                                        weightKg = weight,
+                                        sex = sex,
+                                        age = age,
+                                        onNavigateBack = { popOnce() }
                                     )
                                 }
                             }
@@ -379,7 +409,8 @@ private fun MainTabPager(
     onNavigateToPairing: () -> Unit,
     onNavigateToRecords: () -> Unit,
     onNavigateToDetail: (String) -> Unit,
-    onNavigateToMetric: (String) -> Unit
+    onNavigateToMetric: (String) -> Unit,
+    onNavigateToBodyType: (String) -> Unit
 ) {
     HorizontalPager(
         state = pagerState,
@@ -394,13 +425,16 @@ private fun MainTabPager(
             0 -> DashboardScreen(
                 viewModel = scaleViewModel,
                 onNavigateToPairing = onNavigateToPairing,
-                onNavigateToMetric = onNavigateToMetric
+                onNavigateToMetric = onNavigateToMetric,
+                onNavigateToBodyType = onNavigateToBodyType
             )
 
             1 -> HistoryScreen(
                 viewModel = historyViewModel,
                 onNavigateToDetail = onNavigateToDetail,
-                onNavigateToRecords = onNavigateToRecords
+                onNavigateToRecords = onNavigateToRecords,
+                onNavigateToMetric = onNavigateToMetric,
+                onNavigateToBodyType = onNavigateToBodyType
             )
 
             else -> ProfileScreen(
