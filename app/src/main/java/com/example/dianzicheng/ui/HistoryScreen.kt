@@ -152,32 +152,11 @@ data class MemberTrendSeries(
 )
 
 /** 全部成员视图的对比分析：逐成员列出当前值与区间变化，再给一句整体提示。 */
-private fun buildMultiMemberAnalysis(
-    series: List<MemberTrendSeries>,
-    metric: HistoryMetric,
-    unit: WeightUnit
-): String {
-    fun fmt(v: Double) = metric.format(v, unit)
-    val parts = series.mapNotNull { s ->
-        val first = s.points.firstOrNull() ?: return@mapNotNull null
-        val last = s.points.lastOrNull() ?: return@mapNotNull null
-        val delta = last.second - first.second
-        val trend = when {
-            kotlin.math.abs(delta) < 0.05 -> "基本持平"
-            delta > 0 -> "↑${fmt(delta)}"
-            else -> "↓${fmt(kotlin.math.abs(delta))}"
-        }
-        "${s.memberName} 当前 ${fmt(last.second)}（$trend）"
-    }
-    if (parts.isEmpty()) return "当前时间段内暂无数据，请坚持上秤测量。"
-    val latestByMember = series.mapNotNull { s -> s.points.lastOrNull()?.let { s.memberName to it.second } }
-    val hint = when (metric) {
-        HistoryMetric.BODY_FAT -> "各成员体脂率以自身性别标准判断（男 10~20% / 女 18~28%），不必互相比较数值高低。"
-        HistoryMetric.BMI -> "BMI 采用统一中国成人标准（18.5~24 正常），各成员间的差异主要反映近期体重变化。"
-        HistoryMetric.WEIGHT -> "体重差异受身高影响较大，请主要看各自的变化趋势而非横向高低。"
-    }
-    return parts.joinToString("；") + "。$hint"
-}
+/** 全部成员视图下方的三段趋势小贴士（按参考版式：体重 / 体脂率 / 肌肉量）。 */
+private fun multiMemberTrendTips(): String =
+    "体重受身高基数、水分和进食影响，短期波动属正常现象。评估健康不应看绝对体重，建议结合 BMI 与长期趋势综合判断。（体重）\n\n" +
+        "男女体脂率标准存在生理性差异。健康参考范围：男性 10~20%，女性 18~28%，请对照自身性别标准，关注趋势变化。（体脂率）\n\n" +
+        "肌肉量并非越高越好或越低越差，结合自身体型看趋势才有意义，多关注自身肌肉量的留存与稳步提升。（肌肉量）"
 
 /** 按成员分组折线数据；仅用于「全部成员」视图。 */
 fun buildMemberSeries(
@@ -635,21 +614,51 @@ fun HistoryContent(
                 Column {
                     val isAllMembersMulti = memberName == "全部成员" && allMemberSeries.size > 1
                     if (isAllMembersMulti) {
-                        // 全部成员：展示每位成员最近一次的数值，而非混合统计
-                        allMemberSeries.take(4).forEach { s ->
+                        // 全部成员：三列表格「成员｜最新值 (变化)｜评价」，显示全部成员（不截断）。
+                        // 变化用「空格 + 英文括号」且字号比数值小 1~2 号，避免括号堆叠导致对不齐。
+                        allMemberSeries.forEach { s ->
+                            val first = s.points.firstOrNull()
                             val last = s.points.lastOrNull()
+                            val lastValue = last?.second
+                            val delta = if (first != null && lastValue != null) lastValue - first.second else 0.0
+                            val mainText = lastValue?.let { selectedMetric.format(it, unit) } ?: "--"
+                            val deltaText = if (last != null && kotlin.math.abs(delta) >= 0.001) {
+                                (if (delta > 0) "↑" else "↓") +
+                                    selectedMetric.formatNumberOnly(kotlin.math.abs(delta), unit)
+                            } else ""
+                            val bandLabel = last?.let { (m, v) ->
+                                val age = if (s.birthDateEpochMs != 0L)
+                                    com.example.dianzicheng.domain.BodyAlgorithm.ageAt(s.birthDateEpochMs, m.measuredAtEpochMs)
+                                else (m.ageUsed.takeIf { it > 0 } ?: 30)
+                                com.example.dianzicheng.domain.MetricCatalog.evaluate(
+                                    key = selectedMetric.toMetricKey(), value = v, sex = s.sex, age = age,
+                                    weightKg = m.weightKg,
+                                    heightCm = m.heightCmUsed.takeIf { it > 0 } ?: 170.0
+                                ).band.label
+                            }.orEmpty()
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(Modifier.size(8.dp).clip(CircleShape).background(hyperMemberColor(s.colorIndex)))
-                                Spacer(Modifier.width(8.dp))
-                                Text(s.memberName, fontSize = 12.5.sp,
+                                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(8.dp).clip(CircleShape).background(hyperMemberColor(s.colorIndex)))
+                                    Spacer(Modifier.width(7.dp))
+                                    Text(s.memberName, fontSize = 12.5.sp,
+                                        color = MiuixTheme.colorScheme.onSurfaceContainer,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Row(modifier = Modifier.weight(1.35f), verticalAlignment = Alignment.Bottom) {
+                                    Text(mainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                        color = MiuixTheme.colorScheme.onSurfaceContainer)
+                                    if (deltaText.isNotEmpty()) {
+                                        Spacer(Modifier.width(3.dp))
+                                        Text("($deltaText)", fontSize = 11.sp,
+                                            color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                                    }
+                                }
+                                Text(bandLabel, fontSize = 12.sp,
                                     color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
-                                    modifier = Modifier.weight(1f))
-                                Text(last?.second?.let { selectedMetric.format(it, unit) } ?: "--",
-                                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                    color = MiuixTheme.colorScheme.onSurfaceContainer)
+                                    modifier = Modifier.weight(0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     } else {
@@ -717,9 +726,9 @@ fun HistoryContent(
                         Spacer(Modifier.height(12.dp))
                     }
 
-                    // 全部成员视图：给出按成员对比的分析（各自当前值与变化），比混合曲线的统计更有意义
+                    // 全部成员视图：数值已在上方三列展示，下方改为三段趋势小贴士（按指标标注）
                     val analysisText = if (memberName == "全部成员" && allMemberSeries.size > 1) {
-                        buildMultiMemberAnalysis(allMemberSeries, selectedMetric, unit)
+                        multiMemberTrendTips()
                     } else stats.healthTip
                     Text(
                         text = analysisText,
@@ -735,11 +744,12 @@ fun HistoryContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         HyperPill(
-                            text = "查看${selectedMetric.label}指标详情",
+                            text = "查看${selectedMetric.label}详情",
                             modifier = Modifier.weight(1f),
                             icon = Icons.Rounded.Info,
                             contentColor = MiuixTheme.colorScheme.primary,
                             containerColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f),
+                            centerContent = true,
                             onClick = {
                                 if (memberName == "全部成员" && allMemberSeries.size > 1) {
                                     pickerPurpose = "metric"
@@ -755,9 +765,10 @@ fun HistoryContent(
                             }
                         )
                         HyperPill(
-                            text = "测量详情",
+                            text = "查看测量详情",
                             modifier = Modifier.weight(1f),
                             icon = Icons.Rounded.ReceiptLong,
+                            centerContent = true,
                             onClick = {
                                 if (memberName == "全部成员" && allMemberSeries.size > 1) {
                                     pickerPurpose = "detail"
@@ -909,8 +920,8 @@ fun HistoryContent(
         if (pickerPurpose != null) {
             DetailMemberPickerDialog(
                 series = allMemberSeries,
-                title = if (pickerPurpose == "metric") "查看谁的指标详情" else "查看谁的测量详情",
-                summary = if (pickerPurpose == "metric") "选择成员，查看其最近一次测量的指标解读" else "选择成员，进入其最近一次测量记录详情",
+                title = if (pickerPurpose == "metric") "查看${selectedMetric.label}详情" else "查看测量详情",
+                summary = "选择成员，查看最新数据与解读",
                 onSelect = { s ->
                     val purpose = pickerPurpose
                     pickerPurpose = null

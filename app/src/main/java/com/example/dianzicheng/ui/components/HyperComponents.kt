@@ -244,6 +244,8 @@ fun HyperPill(
     containerColor: Color = hyperPalette.trackBackground,
     borderColor: Color? = null,
     fontSize: Float = 12f,
+    /** 内容（图标+文字）在胶囊内水平居中，用于两个等宽胶囊对称排列的场景 */
+    centerContent: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
     val shape = CircleShape
@@ -265,7 +267,11 @@ fun HyperPill(
         )
         .padding(horizontal = 12.dp, vertical = 6.dp)
 
-    Row(modifier = base, verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = base,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (centerContent) Arrangement.Center else Arrangement.Start
+    ) {
         if (icon != null) {
             Icon(
                 imageVector = icon,
