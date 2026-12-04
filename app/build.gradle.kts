@@ -15,8 +15,8 @@ android {
         applicationId = "com.example.dianzicheng"
         minSdk = 26
         targetSdk = 36
-        versionCode = 35
-        versionName = "2.4.7"
+        versionCode = 36
+        versionName = "2.4.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -152,11 +152,15 @@ data class MemberTrendSeries(
 )
 
 /** 全部成员视图的对比分析：逐成员列出当前值与区间变化，再给一句整体提示。 */
-/** 全部成员视图下方的三段趋势小贴士（按参考版式：体重 / 体脂率 / 肌肉量）。 */
-private fun multiMemberTrendTips(): String =
-    "体重受身高基数、水分和进食影响，短期波动属正常现象。评估健康不应看绝对体重，建议结合 BMI 与长期趋势综合判断。（体重）\n\n" +
-        "男女体脂率标准存在生理性差异。健康参考范围：男性 10~20%，女性 18~28%，请对照自身性别标准，关注趋势变化。（体脂率）\n\n" +
-        "肌肉量并非越高越好或越低越差，结合自身体型看趋势才有意义，多关注自身肌肉量的留存与稳步提升。（肌肉量）"
+/** 全部成员视图下方的趋势小贴士：随当前指标 tab 切换，不重复标注指标名。 */
+private fun multiMemberTrendTips(metric: HistoryMetric): String = when (metric) {
+    HistoryMetric.WEIGHT ->
+        "体重受身高基数、水分和进食影响，短期波动属正常现象。评估健康不应看绝对体重，建议结合 BMI 与长期趋势综合判断。"
+    HistoryMetric.BODY_FAT ->
+        "男女体脂率标准存在生理性差异。健康参考范围：男性 10~20%，女性 18~28%，请对照自身性别标准，关注趋势变化。"
+    HistoryMetric.BMI ->
+        "BMI 不区分肌肉和脂肪，肌肉发达的人也可能偏高。它只是一个参考指标，结合体脂率一起看才更客观。"
+}
 
 /** 按成员分组折线数据；仅用于「全部成员」视图。 */
 fun buildMemberSeries(
@@ -658,7 +662,9 @@ fun HistoryContent(
                                 }
                                 Text(bandLabel, fontSize = 12.sp,
                                     color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
-                                    modifier = Modifier.weight(0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.weight(0.7f).fillMaxWidth(),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     } else {
@@ -726,15 +732,17 @@ fun HistoryContent(
                         Spacer(Modifier.height(12.dp))
                     }
 
-                    // 全部成员视图：数值已在上方三列展示，下方改为三段趋势小贴士（按指标标注）
-                    val analysisText = if (memberName == "全部成员" && allMemberSeries.size > 1) {
-                        multiMemberTrendTips()
-                    } else stats.healthTip
+                    // 全部成员视图：数值已在上方三列展示，下方贴士随指标 tab 切换，与三列之间空一行
+                    val isAllMembersTip = memberName == "全部成员" && allMemberSeries.size > 1
+                    val analysisText = if (isAllMembersTip) multiMemberTrendTips(selectedMetric) else stats.healthTip
+                    if (isAllMembersTip) Spacer(Modifier.height(20.dp))
                     Text(
                         text = analysisText,
                         fontSize = 12.5.sp,
                         lineHeight = 19.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                        textAlign = if (isAllMembersTip) TextAlign.Justify else TextAlign.Start,
+                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                        modifier = Modifier.fillMaxWidth()
                     )
 
                     // 联通性：点此进入当前指标的指标详情页，点测量记录进入测量详情页

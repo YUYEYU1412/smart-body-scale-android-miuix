@@ -721,7 +721,7 @@ fun ProfileContent(
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
                         accent = palette.accentCyan,
                         title = "关于软件",
-                        summary = "版本 2.4.7 · 查看开源项目",
+                        summary = "版本 2.4.8 · 查看开源项目",
                         onClick = {
                             try {
                                 context.startActivity(
