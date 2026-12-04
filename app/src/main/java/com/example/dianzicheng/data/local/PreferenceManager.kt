@@ -83,6 +83,12 @@ class PreferenceManager(private val context: Context) {
     /** 上次手动选择的成员 ID（UUID 字符串）；null 表示上次使用「全员智能自动匹配」 */
     private val SELECTED_MEMBER_ID = stringPreferencesKey("selected_member_id")
 
+    /**
+     * 趋势页上次筛选的成员 ID（独立于首页称重绑定成员，避免互相覆盖）。
+     * 空串表示上次选了「全部成员」，null 表示从未选择。
+     */
+    private val TREND_SELECTED_MEMBER_ID = stringPreferencesKey("trend_selected_member_id")
+
     /** 体重显示单位："KG" / "JIN"，默认 "KG" */
     private val WEIGHT_UNIT = stringPreferencesKey("weight_unit")
 
@@ -164,6 +170,11 @@ class PreferenceManager(private val context: Context) {
     /** 上次手动选择的成员 ID；null 表示上次使用「全员智能自动匹配」 */
     val selectedMemberId: Flow<String?> = context.dataStore.data
         .map { preferences -> preferences[SELECTED_MEMBER_ID] }
+        .distinctUntilChanged()
+
+    /** 趋势页上次筛选的成员 ID；空串表示「全部成员」，null 表示从未选择 */
+    val trendSelectedMemberId: Flow<String?> = context.dataStore.data
+        .map { preferences -> preferences[TREND_SELECTED_MEMBER_ID] }
         .distinctUntilChanged()
 
     /** 体重显示单位，默认 kg */
@@ -282,6 +293,17 @@ class PreferenceManager(private val context: Context) {
                 preferences.remove(SELECTED_MEMBER_ID)
             } else {
                 preferences[SELECTED_MEMBER_ID] = memberId
+            }
+        }
+    }
+
+    /** 保存趋势页上次筛选的成员 ID；传 null=从未选择，空串=「全部成员」 */
+    suspend fun saveTrendSelectedMemberId(memberId: String?) {
+        context.dataStore.edit { preferences ->
+            if (memberId == null) {
+                preferences.remove(TREND_SELECTED_MEMBER_ID)
+            } else {
+                preferences[TREND_SELECTED_MEMBER_ID] = memberId
             }
         }
     }

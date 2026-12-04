@@ -133,10 +133,27 @@ class HistoryViewModel(
     private var hasAutoSelectedMember = false
 
     init {
-        // 首次加载成员列表时，如果尚未选择成员且成员列表不为空，自动选中第一位成员
+        // 恢复趋势页上次筛选的成员（独立于首页称重绑定成员）：
+        // 空串代表用户主动选了「全部成员」，必须尊重，不能被下面的自动选中覆盖。
+        viewModelScope.launch {
+            preferenceManager?.trendSelectedMemberId?.collect { savedId ->
+                if (savedId != null) {
+                    _selectedMemberId.value = savedId.ifEmpty { null }
+                    hasAutoSelectedMember = true
+                }
+            }
+        }
+        // 成员列表就绪后：①若记忆的成员已被删除则回退；②从未选择过时自动选中第一位
         viewModelScope.launch {
             members.collect { memberList ->
-                if (!hasAutoSelectedMember && memberList.isNotEmpty() && _selectedMemberId.value == null) {
+                if (memberList.isEmpty()) return@collect
+                val current = _selectedMemberId.value
+                val stillValid = current == null || memberList.any { it.id == current }
+                if (!stillValid) {
+                    // 记忆的成员已不存在，回退到全部成员，避免筛出空数据
+                    _selectedMemberId.value = null
+                    hasAutoSelectedMember = true
+                } else if (!hasAutoSelectedMember && current == null) {
                     _selectedMemberId.value = memberList.first().id
                     hasAutoSelectedMember = true
                 }
@@ -164,6 +181,10 @@ class HistoryViewModel(
     fun selectMember(memberId: String?) {
         hasAutoSelectedMember = true
         _selectedMemberId.value = memberId
+        // 持久化本次筛选，下次进入趋势页时恢复；空串表示「全部成员」
+        viewModelScope.launch {
+            preferenceManager?.saveTrendSelectedMemberId(memberId ?: "")
+        }
     }
 
     fun selectTimeRange(range: HistoryTimeRange) {
