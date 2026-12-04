@@ -566,6 +566,9 @@ class WebDavManager(private val dao: ScaleDao) {
                     )
                 }
 
+                // 合并后各成员最终采用的资料（id → MemberEntity），用于校正记录的年龄/身高快照
+                val finalMemberById = importedMembers.associateBy { it.id }
+                val ageCalc = com.example.dianzicheng.domain.BodyAlgorithm
                 val measurementsArray = jsonRoot.optJSONArray("measurements") ?: JSONArray()
                 val importedMeasurements = mutableListOf<MeasurementEntity>()
                 for (i in 0 until measurementsArray.length()) {
@@ -573,10 +576,22 @@ class WebDavManager(private val dao: ScaleDao) {
                     // 同名合并后，测量记录的 memberId 需重映射到合并后的本地成员 id
                     val rawMemberId = if (obj.isNull("memberId")) null else obj.optString("memberId").takeIf { it.isNotBlank() }
                     val remappedMemberId = rawMemberId?.let { idRemap[it] ?: it }
+                    val measuredAt = obj.optLong("measuredAtEpochMs", System.currentTimeMillis())
+                    // 【修复】选「用本地」时，年龄/身高快照必须按本地成员资料重算；
+                    // 否则详情卡「计算依据」仍读云端备份里的 ageUsed/heightCmUsed（如本地1岁却显示云端4岁）。
+                    val boundMember = remappedMemberId?.let { finalMemberById[it] }
+                    val (finalAge, finalHeight) = if (!useCloudMemberInfo && boundMember != null) {
+                        val age = if (boundMember.birthDateEpochMs != 0L)
+                            ageCalc.ageAt(boundMember.birthDateEpochMs, measuredAt) else obj.optInt("ageUsed", 0)
+                        val height = if (boundMember.heightCm > 0) boundMember.heightCm else obj.optDouble("heightCmUsed", 0.0)
+                        age to height
+                    } else {
+                        obj.optInt("ageUsed", 0) to obj.optDouble("heightCmUsed", 0.0)
+                    }
                     importedMeasurements.add(
                         MeasurementEntity(
                             id = obj.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-                            measuredAtEpochMs = obj.optLong("measuredAtEpochMs", System.currentTimeMillis()),
+                            measuredAtEpochMs = measuredAt,
                             weightKg = obj.optDouble("weightKg", 0.0),
                             impedanceOhm = obj.optDouble("impedanceOhm", 0.0),
                             bmi = obj.optDouble("bmi", 0.0),
@@ -587,8 +602,8 @@ class WebDavManager(private val dao: ScaleDao) {
                             boneMassKg = obj.optDouble("boneMassKg", 0.0),
                             memberId = remappedMemberId,
                             memberNameSnapshot = if (obj.isNull("memberNameSnapshot")) null else obj.optString("memberNameSnapshot").takeIf { it.isNotBlank() },
-                            ageUsed = obj.optInt("ageUsed", 0),
-                            heightCmUsed = obj.optDouble("heightCmUsed", 0.0),
+                            ageUsed = finalAge,
+                            heightCmUsed = finalHeight,
                             algorithmId = obj.optString("algorithmId", ""),
                             recalcCount = obj.optInt("recalcCount", 0),
                             lastRecalcAtEpochMs = obj.optLong("lastRecalcAtEpochMs", 0L)

@@ -146,6 +146,9 @@ data class MemberTrendSeries(
     val memberName: String,
     val points: List<Pair<BodyMeasurement, Double>>,
     val colorIndex: Int,
+    /** 成员资料：性别与生日，用于全员视图按成员分别计算体型 */
+    val sex: com.example.dianzicheng.domain.Sex = com.example.dianzicheng.domain.Sex.MALE,
+    val birthDateEpochMs: Long = 0L,
 )
 
 /** 全部成员视图的对比分析：逐成员列出当前值与区间变化，再给一句整体提示。 */
@@ -190,7 +193,10 @@ fun buildMemberSeries(
             .filter { it.memberId == member.id }
             .mapNotNull { m -> metric.getValue(m)?.let { v -> m to v } }
             .sortedBy { it.first.measuredAtEpochMs }
-        if (pts.isEmpty()) null else MemberTrendSeries(member.name, pts, palette[idx % palette.size])
+        if (pts.isEmpty()) null else MemberTrendSeries(
+            memberName = member.name, points = pts, colorIndex = palette[idx % palette.size],
+            sex = member.sex, birthDateEpochMs = member.birthDateEpochMs
+        )
     }
 }
 
@@ -762,69 +768,133 @@ fun HistoryContent(
                 }
             }
 
-            // 体型卡：体脂率 × 肌肉量九宫格，点击进入体型详情页查看解释
-            stats.latest?.let { (latestMeasurement, _) ->
-                val sex = if (isMale == true) com.example.dianzicheng.domain.Sex.MALE
-                else com.example.dianzicheng.domain.Sex.FEMALE
-                val age = latestMeasurement.ageUsed.takeIf { it > 0 } ?: 30
-                val bodyEval = com.example.dianzicheng.ui.evaluateBodyType(
-                    latestMeasurement.bodyFatPct, latestMeasurement.muscleKg,
-                    latestMeasurement.weightKg, sex, age
-                )
-                if (bodyEval != null) {
+            // 体型卡：体脂率 × 肌肉量九宫格，点击进入体型详情页查看解释。
+            // 全部成员视图下按成员分别展示各自的体型（不再只显示某一个人的）。
+            if (memberName == "全部成员" && allMemberSeries.size > 1) {
+                val perMember = allMemberSeries.mapNotNull { s ->
+                    val m = s.points.lastOrNull()?.first ?: return@mapNotNull null
+                    val eval = com.example.dianzicheng.ui.evaluateBodyType(
+                        m.bodyFatPct, m.muscleKg, m.weightKg, s.sex,
+                        if (s.birthDateEpochMs != 0L)
+                            com.example.dianzicheng.domain.BodyAlgorithm.ageAt(s.birthDateEpochMs, m.measuredAtEpochMs)
+                        else (m.ageUsed.takeIf { it > 0 } ?: 30)
+                    ) ?: return@mapNotNull null
+                    Triple(s, m, eval)
+                }
+                if (perMember.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
-                    HyperCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(16.dp),
-                        onClick = {
-                            onBodyTypeClick(
-                                com.example.dianzicheng.ui.buildBodyTypeRoute(
-                                    latestMeasurement.bodyFatPct, latestMeasurement.muscleKg,
-                                    latestMeasurement.weightKg, sex, age
-                                )
-                            )
-                        }
-                    ) {
+                    HyperCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
                         Column {
-                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("体型", fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                                        color = MiuixTheme.colorScheme.onSurfaceContainer)
-                                    Spacer(Modifier.height(2.dp))
-                                    Text("体脂率 × 肌肉量九宫格", fontSize = 11.5.sp,
-                                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                            Text("体型", fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                                color = MiuixTheme.colorScheme.onSurfaceContainer)
+                            Spacer(Modifier.height(2.dp))
+                            Text("各成员最近一次体型 · 体脂率 × 肌肉量九宫格", fontSize = 11.5.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                            Spacer(Modifier.height(12.dp))
+                            perMember.forEach { (s, m, eval) ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.trackBackground)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = {
+                                                val age = if (s.birthDateEpochMs != 0L)
+                                                    com.example.dianzicheng.domain.BodyAlgorithm.ageAt(s.birthDateEpochMs, m.measuredAtEpochMs)
+                                                else (m.ageUsed.takeIf { it > 0 } ?: 30)
+                                                onBodyTypeClick(
+                                                    com.example.dianzicheng.ui.buildBodyTypeRoute(
+                                                        m.bodyFatPct, m.muscleKg, m.weightKg, s.sex, age
+                                                    )
+                                                )
+                                            }
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(Modifier.size(8.dp).clip(CircleShape).background(hyperMemberColor(s.colorIndex)))
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${s.memberName} · ${eval.type.title}", fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MiuixTheme.colorScheme.onSurfaceContainer)
+                                        Text("${eval.type.fat.label} · ${eval.type.muscle.label}",
+                                            fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                                    }
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null,
+                                        tint = MiuixTheme.colorScheme.onSurfaceContainerVariant, modifier = Modifier.size(16.dp))
                                 }
-                                Icon(
-                                    Icons.Rounded.ChevronRight, contentDescription = null,
-                                    tint = MiuixTheme.colorScheme.onSurfaceContainerVariant,
-                                    modifier = Modifier.size(18.dp)
+                                Spacer(Modifier.height(8.dp))
+                            }
+                        }
+                    }
+                }
+            } else {
+                stats.latest?.let { (latestMeasurement, _) ->
+                    val sex = if (isMale == true) com.example.dianzicheng.domain.Sex.MALE
+                    else com.example.dianzicheng.domain.Sex.FEMALE
+                    val age = latestMeasurement.ageUsed.takeIf { it > 0 } ?: 30
+                    val bodyEval = com.example.dianzicheng.ui.evaluateBodyType(
+                        latestMeasurement.bodyFatPct, latestMeasurement.muscleKg,
+                        latestMeasurement.weightKg, sex, age
+                    )
+                    if (bodyEval != null) {
+                        Spacer(Modifier.height(12.dp))
+                        HyperCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(16.dp),
+                            onClick = {
+                                onBodyTypeClick(
+                                    com.example.dianzicheng.ui.buildBodyTypeRoute(
+                                        latestMeasurement.bodyFatPct, latestMeasurement.muscleKg,
+                                        latestMeasurement.weightKg, sex, age
+                                    )
                                 )
                             }
-                            Spacer(Modifier.height(14.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(palette.accentGreen.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                        ) {
+                            Column {
+                                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("体型", fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                                            color = MiuixTheme.colorScheme.onSurfaceContainer)
+                                        Spacer(Modifier.height(2.dp))
+                                        Text("体脂率 × 肌肉量九宫格", fontSize = 11.5.sp,
+                                            color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                                    }
                                     Icon(
-                                        Icons.Rounded.Person, contentDescription = null,
-                                        tint = palette.accentGreen, modifier = Modifier.size(26.dp)
+                                        Icons.Rounded.ChevronRight, contentDescription = null,
+                                        tint = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    Text(bodyEval.type.title, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                                        color = MiuixTheme.colorScheme.onSurfaceContainer)
-                                    Text("${bodyEval.type.fat.label} · ${bodyEval.type.muscle.label}",
-                                        fontSize = 11.5.sp, color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                                Spacer(Modifier.height(14.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(palette.accentGreen.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Person, contentDescription = null,
+                                            tint = palette.accentGreen, modifier = Modifier.size(26.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text(bodyEval.type.title, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                                            color = MiuixTheme.colorScheme.onSurfaceContainer)
+                                        Text("${bodyEval.type.fat.label} · ${bodyEval.type.muscle.label}",
+                                            fontSize = 11.5.sp, color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                                    }
                                 }
+                                Spacer(Modifier.height(10.dp))
+                                Text("点击查看 9 种体型判定标准与解释", fontSize = 11.5.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
                             }
-                            Spacer(Modifier.height(10.dp))
-                            Text("点击查看 9 种体型判定标准与解释", fontSize = 11.5.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
                         }
                     }
                 }
@@ -901,7 +971,7 @@ private fun InsightCell(title: String, value: String, modifier: Modifier = Modif
 }
 
 /**
- * 全部成员视图的多折线趋势：每位成员一条线，共用时间轴（按测量时间定位），
+ * 全部成员视图的多曲线趋势：每位成员一条平滑曲线，共用时间轴（按测量时间定位），
  * 不同颜色区分，底部图例标注姓名，避免把不同成员的数据混成一条曲线。
  */
 @Composable
@@ -953,9 +1023,21 @@ private fun MultiMemberTrendChart(
                 if (s.points.isEmpty()) return@forEachIndexed
                 val color = seriesColors[sIdx]
                 val coords = s.points.map { Offset(xFor(it.first.measuredAtEpochMs), yFor(it.second)) }
-                for (i in 0 until coords.size - 1) {
-                    drawLine(color, coords[i], coords[i + 1], strokeWidth = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                // 与单成员 TrendChart 一致的平滑曲线（中点贝塞尔），不再用直线折线
+                val curve = Path().apply {
+                    moveTo(coords[0].x, coords[0].y)
+                    if (coords.size == 1) {
+                        lineTo(coords[0].x + 0.01f, coords[0].y)
+                    } else {
+                        for (i in 0 until coords.size - 1) {
+                            val p0 = coords[i]
+                            val p1 = coords[i + 1]
+                            val midX = (p0.x + p1.x) / 2f
+                            cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+                        }
+                    }
                 }
+                drawPath(curve, color, style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round))
                 coords.forEach { p ->
                     drawCircle(Color.White, radius = 3.2.dp.toPx(), center = p)
                     drawCircle(color, radius = 2.4.dp.toPx(), center = p)
