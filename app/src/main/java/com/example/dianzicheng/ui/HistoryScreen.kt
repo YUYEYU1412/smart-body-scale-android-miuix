@@ -428,6 +428,9 @@ fun HistoryContent(
     modifier: Modifier = Modifier
 ) {
     val palette = hyperPalette
+    // 全部成员视图下点「测量详情」/「查看指标详情」时，弹出成员选择菜单决定查看谁
+    // 取值为 "metric" / "detail"，null 表示不显示
+    var pickerPurpose by remember { mutableStateOf<String?>(null) }
 
     Column(modifier = modifier.fillMaxSize()) {
         HyperPageHeader(
@@ -738,21 +741,16 @@ fun HistoryContent(
                             contentColor = MiuixTheme.colorScheme.primary,
                             containerColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f),
                             onClick = {
-                                stats.latest?.let { (m, v) ->
-                                    val sex = if (isMale == true) com.example.dianzicheng.domain.Sex.MALE
-                                    else com.example.dianzicheng.domain.Sex.FEMALE
-                                    val age = m.ageUsed.takeIf { it > 0 } ?: 30
-                                    val heightCm = m.heightCmUsed.takeIf { it > 0 } ?: 170.0
-                                    val values = com.example.dianzicheng.domain.MetricKey.entries
-                                        .associateWith { k ->
-                                            com.example.dianzicheng.domain.MetricCatalog.valueOf(k, m) ?: 0.0
-                                        }
-                                    onMetricClick(
-                                        buildMetricGuideRoute(
-                                            selectedMetric.toMetricKey(), values, sex, age,
-                                            m.weightKg, heightCm
+                                if (memberName == "全部成员" && allMemberSeries.size > 1) {
+                                    pickerPurpose = "metric"
+                                } else {
+                                    stats.latest?.let { (m, _) ->
+                                        navigateMetricGuide(
+                                            m,
+                                            isMale?.let { male -> if (male) com.example.dianzicheng.domain.Sex.MALE else com.example.dianzicheng.domain.Sex.FEMALE },
+                                            selectedMetric, onMetricClick
                                         )
-                                    )
+                                    }
                                 }
                             }
                         )
@@ -760,7 +758,13 @@ fun HistoryContent(
                             text = "测量详情",
                             modifier = Modifier.weight(1f),
                             icon = Icons.Rounded.ReceiptLong,
-                            onClick = { stats.latest?.let { onDetailClick(it.first.id) } }
+                            onClick = {
+                                if (memberName == "全部成员" && allMemberSeries.size > 1) {
+                                    pickerPurpose = "detail"
+                                } else {
+                                    stats.latest?.let { onDetailClick(it.first.id) }
+                                }
+                            }
                         )
                     }
 
@@ -899,6 +903,105 @@ fun HistoryContent(
                     }
                 }
             }
+        }
+
+        // 全员视图成员选择菜单：「测量详情」进该成员最近记录；「查看指标详情」进该成员指标页
+        if (pickerPurpose != null) {
+            DetailMemberPickerDialog(
+                series = allMemberSeries,
+                title = if (pickerPurpose == "metric") "查看谁的指标详情" else "查看谁的测量详情",
+                summary = if (pickerPurpose == "metric") "选择成员，查看其最近一次测量的指标解读" else "选择成员，进入其最近一次测量记录详情",
+                onSelect = { s ->
+                    val purpose = pickerPurpose
+                    pickerPurpose = null
+                    s.points.lastOrNull()?.let { (m, _) ->
+                        if (purpose == "metric") navigateMetricGuide(m, s.sex, selectedMetric, onMetricClick)
+                        else onDetailClick(m.id)
+                    }
+                },
+                onDismiss = { pickerPurpose = null }
+            )
+        }
+    }
+}
+
+/** 由一条测量记录构造指标详情路由并跳转（复用性别/年龄/身高/体重）。 */
+private fun navigateMetricGuide(
+    m: BodyMeasurement,
+    sexInput: com.example.dianzicheng.domain.Sex?,
+    metric: HistoryMetric,
+    onMetricClick: (String) -> Unit
+) {
+    val sex = sexInput ?: com.example.dianzicheng.domain.Sex.FEMALE
+    val age = m.ageUsed.takeIf { it > 0 } ?: 30
+    val heightCm = m.heightCmUsed.takeIf { it > 0 } ?: 170.0
+    val values = com.example.dianzicheng.domain.MetricKey.entries
+        .associateWith { k -> com.example.dianzicheng.domain.MetricCatalog.valueOf(k, m) ?: 0.0 }
+    onMetricClick(buildMetricGuideRoute(metric.toMetricKey(), values, sex, age, m.weightKg, heightCm))
+}
+
+/** 全员视图下选择要看哪位成员（列出各成员最近一次测量）。 */
+@Composable
+private fun DetailMemberPickerDialog(
+    series: List<MemberTrendSeries>,
+    title: String,
+    summary: String,
+    onSelect: (MemberTrendSeries) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = hyperPalette
+    OverlayDialog(
+        show = true,
+        title = title,
+        summary = summary,
+        onDismissRequest = onDismiss,
+        surface = {
+            Modifier
+                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+        }
+    ) {
+        Column {
+            series.forEach { s ->
+                val last = s.points.lastOrNull()?.first
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.trackBackground)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onSelect(s) }
+                        )
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(hyperMemberColor(s.colorIndex)))
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(s.memberName, fontSize = 14.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceContainer)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            last?.let {
+                                SimpleDateFormat("MM月dd日 HH:mm", Locale.getDefault()).format(Date(it.measuredAtEpochMs)) +
+                                    " · ${String.format(Locale.getDefault(), "%.1f kg", it.weightKg)}"
+                            } ?: "暂无记录",
+                            fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                        )
+                    }
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null,
+                        tint = MiuixTheme.colorScheme.onSurfaceContainerVariant, modifier = Modifier.size(16.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            Spacer(Modifier.height(4.dp))
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
+            ) { Text("取消", fontSize = 16.sp) }
         }
     }
 }

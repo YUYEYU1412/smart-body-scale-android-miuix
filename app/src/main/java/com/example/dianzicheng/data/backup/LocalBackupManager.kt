@@ -99,6 +99,6 @@ class LocalBackupManager(
 
     private companion object {
         // 与 app/build.gradle.kts 的 versionName 保持一致；仅作为备份元信息，不参与校验。
-        const val APP_VERSION = "2.4.5"
+        const val APP_VERSION = "2.4.6"
     }
 }
