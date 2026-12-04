@@ -128,6 +128,7 @@ fun ProfileScreen(
     val isOperating by viewModel.isOperating.collectAsState()
     val statusMessage by viewModel.statusMessage.collectAsState()
     val syncProgress by viewModel.syncProgress.collectAsState()
+    val memberConflicts by viewModel.memberConflicts.collectAsState()
     val logEntries by viewModel.logEntries.collectAsState()
     val pairedMac by viewModel.pairedMac.collectAsState()
     val pairedDeviceName by viewModel.pairedDeviceName.collectAsState()
@@ -300,6 +301,70 @@ fun ProfileScreen(
             },
             onDismiss = { pendingImportUri = null }
         )
+    }
+
+    if (memberConflicts.isNotEmpty()) {
+        MemberConflictDialog(
+            conflicts = memberConflicts,
+            onUseLocal = { viewModel.confirmRestoreWithChoice(useCloudMemberInfo = false) },
+            onUseCloud = { viewModel.confirmRestoreWithChoice(useCloudMemberInfo = true) },
+            onDismiss = { viewModel.dismissRestoreConflict() }
+        )
+    }
+}
+
+/** 云端恢复前的同名成员基础信息冲突确认弹窗：让用户选择采用本地还是云端资料。 */
+@Composable
+private fun MemberConflictDialog(
+    conflicts: List<com.example.dianzicheng.data.backup.MemberInfoConflict>,
+    onUseLocal: () -> Unit,
+    onUseCloud: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    fun ageText(age: Int) = if (age > 0) "${age}岁" else "未知"
+    OverlayDialog(
+        show = true,
+        title = "成员资料冲突",
+        summary = "云端与本地存在同名成员，但身高/年龄/性别不一致。请选择采用哪一份基础资料（测量记录仍按合并导入）。",
+        onDismissRequest = onDismiss,
+        surface = {
+            Modifier
+                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
+                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
+        }
+    ) {
+        Column {
+            conflicts.take(5).forEach { c ->
+                Text(
+                    text = "${c.name}：本地 ${c.localHeightCm.toInt()}cm·${ageText(c.localAge)}·${if (c.localSex == com.example.dianzicheng.domain.Sex.MALE) "男" else "女"}  /  云端 ${c.cloudHeightCm.toInt()}cm·${ageText(c.cloudAge)}·${if (c.cloudSex == com.example.dianzicheng.domain.Sex.MALE) "男" else "女"}",
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                )
+                Spacer(Modifier.height(6.dp))
+            }
+            if (conflicts.size > 5) {
+                Text("另有 ${conflicts.size - 5} 位成员…", fontSize = 11.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                Spacer(Modifier.height(8.dp))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = onUseLocal,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.surfaceContainerHighest, contentColor = MiuixTheme.colorScheme.onSurfaceContainerHighest)
+                ) { Text("用本地", fontSize = 15.sp) }
+                Button(
+                    onClick = onUseCloud,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColorsPrimary()
+                ) { Text("用云端", fontSize = 15.sp) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("取消则放弃本次云端恢复", fontSize = 11.sp,
+                color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                modifier = Modifier.clickable(onClick = onDismiss))
+        }
     }
 }
 
@@ -656,7 +721,7 @@ fun ProfileContent(
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
                         accent = palette.accentCyan,
                         title = "关于软件",
-                        summary = "版本 2.4.3 · 查看开源项目",
+                        summary = "版本 2.4.4 · 查看开源项目",
                         onClick = {
                             try {
                                 context.startActivity(

@@ -141,6 +141,59 @@ data class TrendStatistics(
     val healthTip: String
 )
 
+/** 全部成员视图下某位成员的折线数据（按测量时间排序）。 */
+data class MemberTrendSeries(
+    val memberName: String,
+    val points: List<Pair<BodyMeasurement, Double>>,
+    val colorIndex: Int,
+)
+
+/** 全部成员视图的对比分析：逐成员列出当前值与区间变化，再给一句整体提示。 */
+private fun buildMultiMemberAnalysis(
+    series: List<MemberTrendSeries>,
+    metric: HistoryMetric,
+    unit: WeightUnit
+): String {
+    fun fmt(v: Double) = metric.format(v, unit)
+    val parts = series.mapNotNull { s ->
+        val first = s.points.firstOrNull() ?: return@mapNotNull null
+        val last = s.points.lastOrNull() ?: return@mapNotNull null
+        val delta = last.second - first.second
+        val trend = when {
+            kotlin.math.abs(delta) < 0.05 -> "基本持平"
+            delta > 0 -> "↑${fmt(delta)}"
+            else -> "↓${fmt(kotlin.math.abs(delta))}"
+        }
+        "${s.memberName} 当前 ${fmt(last.second)}（$trend）"
+    }
+    if (parts.isEmpty()) return "当前时间段内暂无数据，请坚持上秤测量。"
+    val latestByMember = series.mapNotNull { s -> s.points.lastOrNull()?.let { s.memberName to it.second } }
+    val hint = when (metric) {
+        HistoryMetric.BODY_FAT -> "各成员体脂率以自身性别标准判断（男 10~20% / 女 18~28%），不必互相比较数值高低。"
+        HistoryMetric.BMI -> "BMI 采用统一中国成人标准（18.5~24 正常），各成员间的差异主要反映近期体重变化。"
+        HistoryMetric.WEIGHT -> "体重差异受身高影响较大，请主要看各自的变化趋势而非横向高低。"
+    }
+    return parts.joinToString("；") + "。$hint"
+}
+
+/** 按成员分组折线数据；仅用于「全部成员」视图。 */
+fun buildMemberSeries(
+    measurements: List<BodyMeasurement>,
+    metric: HistoryMetric,
+    timeRange: HistoryTimeRange,
+    members: List<com.example.dianzicheng.domain.FamilyMember>
+): List<MemberTrendSeries> {
+    val inRange = timeRange.filter(measurements)
+    val palette = listOf(1, 2, 3, 4, 5, 6) // 对应 --viz 色位，按成员序号取
+    return members.mapIndexedNotNull { idx, member ->
+        val pts = inRange
+            .filter { it.memberId == member.id }
+            .mapNotNull { m -> metric.getValue(m)?.let { v -> m to v } }
+            .sortedBy { it.first.measuredAtEpochMs }
+        if (pts.isEmpty()) null else MemberTrendSeries(member.name, pts, palette[idx % palette.size])
+    }
+}
+
 /**
  * 计算选定数据集合与指标在当前周期下的趋势统计信息
  */
@@ -311,6 +364,10 @@ fun HistoryScreen(
 
     HistoryContent(
         memberName = currentMemberName,
+        // 全部成员视图的按成员分组折线（仅全员视图使用）
+        allMemberSeries = if (selectedMemberId == null || members.size <= 1) {
+            buildMemberSeries(memberFilteredHistory, selectedMetric, selectedTimeRange, members)
+        } else emptyList(),
         // 全员时没有具体成员，性别未知；不能退回 false（那会显示成「女性标准」）
         isMale = currentMember?.let { it.sex == Sex.MALE },
         totalRecordCount = memberFilteredHistory.size,
@@ -346,6 +403,7 @@ fun HistoryScreen(
 @Composable
 fun HistoryContent(
     memberName: String,
+    allMemberSeries: List<MemberTrendSeries> = emptyList(),
     isMale: Boolean?,
     totalRecordCount: Int,
     unreadRecordCount: Int = 0,
@@ -498,6 +556,14 @@ fun HistoryContent(
                             description = "点击底部「开始称重」，记录第一次测量吧",
                             icon = Icons.AutoMirrored.Rounded.TrendingUp
                         )
+                    } else if (memberName == "全部成员" && allMemberSeries.size > 1) {
+                        // 全部成员：按成员分组多折线，共用时间轴，避免不同成员数值混成一条曲线
+                        MultiMemberTrendChart(
+                            series = allMemberSeries,
+                            metric = selectedMetric,
+                            unit = unit,
+                            modifier = Modifier.fillMaxWidth().height(228.dp)
+                        )
                     } else {
                         TrendChart(
                             points = stats.points,
@@ -531,15 +597,25 @@ fun HistoryContent(
                             .height(38.dp)
                             .background(MiuixTheme.colorScheme.dividerLine)
                     )
-                    SummaryCell(
-                        title = "${selectedMetric.label}变化",
-                        value = if (stats.distinctDays == 0) "--" else {
-                            val sign = if (stats.change > 0) "+" else if (stats.change < 0) "-" else ""
-                            "$sign${String.format(Locale.getDefault(), "%.2f", abs(stats.change))}"
-                        },
-                        unit = selectedMetric.displayUnit(unit),
-                        modifier = Modifier.weight(1f)
-                    )
+                    // 全部成员视图不展示跨成员混合的「变化值」（无意义），改为参与成员数
+                    if (memberName == "全部成员" && allMemberSeries.size > 1) {
+                        SummaryCell(
+                            title = "参与成员",
+                            value = "${allMemberSeries.size}",
+                            unit = "人",
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        SummaryCell(
+                            title = "${selectedMetric.label}变化",
+                            value = if (stats.distinctDays == 0) "--" else {
+                                val sign = if (stats.change > 0) "+" else if (stats.change < 0) "-" else ""
+                                "$sign${String.format(Locale.getDefault(), "%.2f", abs(stats.change))}"
+                            },
+                            unit = selectedMetric.displayUnit(unit),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
 
@@ -548,36 +624,59 @@ fun HistoryContent(
             // 洞察
             HyperCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
                 Column {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        // 突出当前值——「最新/当前」放首位并强调，期初移到第二位
-                        InsightCell("当前", stats.latest?.second?.let { selectedMetric.format(it, unit) } ?: "--", Modifier.weight(1f))
-                        InsightCell("期初", stats.earliest?.second?.let { selectedMetric.format(it, unit) } ?: "--", Modifier.weight(1f))
-                        InsightCell("均值", if (stats.points.isNotEmpty()) selectedMetric.format(stats.average, unit) else "--", Modifier.weight(1f))
-                        InsightCell(
-                            "极差",
-                            if (stats.maxPoint != null && stats.minPoint != null) {
-                                String.format(
-                                    Locale.getDefault(),
-                                    "%.2f%s",
-                                    WeightFormatter.convert(stats.maxPoint.second - stats.minPoint.second, unit),
-                                    selectedMetric.displayUnit(unit)
-                                )
-                            } else "--",
-                            Modifier.weight(1f)
-                        )
+                    val isAllMembersMulti = memberName == "全部成员" && allMemberSeries.size > 1
+                    if (isAllMembersMulti) {
+                        // 全部成员：展示每位成员最近一次的数值，而非混合统计
+                        allMemberSeries.take(4).forEach { s ->
+                            val last = s.points.lastOrNull()
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(hyperMemberColor(s.colorIndex)))
+                                Spacer(Modifier.width(8.dp))
+                                Text(s.memberName, fontSize = 12.5.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                                    modifier = Modifier.weight(1f))
+                                Text(last?.second?.let { selectedMetric.format(it, unit) } ?: "--",
+                                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                    color = MiuixTheme.colorScheme.onSurfaceContainer)
+                            }
+                        }
+                    } else {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            // 突出当前值——「最新/当前」放首位并强调，期初移到第二位
+                            InsightCell("当前", stats.latest?.second?.let { selectedMetric.format(it, unit) } ?: "--", Modifier.weight(1f))
+                            InsightCell("期初", stats.earliest?.second?.let { selectedMetric.format(it, unit) } ?: "--", Modifier.weight(1f))
+                            InsightCell("均值", if (stats.points.isNotEmpty()) selectedMetric.format(stats.average, unit) else "--", Modifier.weight(1f))
+                            InsightCell(
+                                "极差",
+                                if (stats.maxPoint != null && stats.minPoint != null) {
+                                    String.format(
+                                        Locale.getDefault(),
+                                        "%.2f%s",
+                                        WeightFormatter.convert(stats.maxPoint.second - stats.minPoint.second, unit),
+                                        selectedMetric.displayUnit(unit)
+                                    )
+                                } else "--",
+                                Modifier.weight(1f)
+                            )
+                        }
                     }
 
-                    Spacer(Modifier.height(14.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(MiuixTheme.colorScheme.dividerLine)
-                    )
-                    Spacer(Modifier.height(12.dp))
+                    if (!isAllMembersMulti) {
+                        Spacer(Modifier.height(14.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(MiuixTheme.colorScheme.dividerLine)
+                        )
+                        Spacer(Modifier.height(12.dp))
+                    }
 
-                    // 健康参考区间条：显示当前指标所处的标准范围与差距
-                    stats.latest?.let { (latestMeasurement, latestValue) ->
+                    // 健康参考区间条：显示当前指标所处的标准范围与差距（全员视图不展示，避免用单一性别误判）
+                    if (!isAllMembersMulti) stats.latest?.let { (latestMeasurement, latestValue) ->
                         val metricKey = selectedMetric.toMetricKey()
                         val sex = if (isMale == true) com.example.dianzicheng.domain.Sex.MALE
                         else com.example.dianzicheng.domain.Sex.FEMALE
@@ -609,8 +708,12 @@ fun HistoryContent(
                         Spacer(Modifier.height(12.dp))
                     }
 
+                    // 全部成员视图：给出按成员对比的分析（各自当前值与变化），比混合曲线的统计更有意义
+                    val analysisText = if (memberName == "全部成员" && allMemberSeries.size > 1) {
+                        buildMultiMemberAnalysis(allMemberSeries, selectedMetric, unit)
+                    } else stats.healthTip
                     Text(
-                        text = stats.healthTip,
+                        text = analysisText,
                         fontSize = 12.5.sp,
                         lineHeight = 19.sp,
                         color = MiuixTheme.colorScheme.onSurfaceContainerVariant
@@ -794,6 +897,111 @@ private fun InsightCell(title: String, value: String, modifier: Modifier = Modif
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+/**
+ * 全部成员视图的多折线趋势：每位成员一条线，共用时间轴（按测量时间定位），
+ * 不同颜色区分，底部图例标注姓名，避免把不同成员的数据混成一条曲线。
+ */
+@Composable
+private fun MultiMemberTrendChart(
+    series: List<MemberTrendSeries>,
+    metric: HistoryMetric,
+    unit: WeightUnit,
+    modifier: Modifier = Modifier
+) {
+    val palette = hyperPalette
+    val textMeasurer = rememberTextMeasurer()
+    val labelColor = MiuixTheme.colorScheme.onSurfaceContainerVariant
+    val gridColor = MiuixTheme.colorScheme.dividerLine
+    val dateFormat = remember { SimpleDateFormat("MM/dd", Locale.getDefault()) }
+
+    val allPoints = series.flatMap { it.points }
+    val minTime = allPoints.minOf { it.first.measuredAtEpochMs }.toDouble()
+    val maxTime = allPoints.maxOf { it.first.measuredAtEpochMs }.toDouble()
+    val timeSpan = max(maxTime - minTime, 1.0)
+    val allValues = allPoints.map { it.second }
+    val minValue = allValues.min()
+    val maxValue = allValues.max()
+    val valueSpan = max(maxValue - minValue, 0.001)
+
+    // 用应用色板的 6 个强调色区分成员，自动适配明暗主题
+    val seriesColors = series.map { hyperMemberColor(it.colorIndex) }
+
+    Column(modifier = modifier) {
+        Canvas(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            val leftPad = 10.dp.toPx()
+            val rightPad = 14.dp.toPx()
+            val topPad = 14.dp.toPx()
+            val bottomPad = 20.dp.toPx()
+            val chartW = size.width - leftPad - rightPad
+            val chartH = size.height - topPad - bottomPad
+
+            fun xFor(t: Long) = leftPad + chartW * ((t - minTime) / timeSpan).toFloat()
+            fun yFor(v: Double) = topPad + chartH * (1f - ((v - minValue) / valueSpan).toFloat()) * 0.92f + chartH * 0.04f
+
+            // 网格
+            for (i in 0..3) {
+                val y = topPad + chartH * i / 3f
+                drawLine(gridColor, Offset(leftPad, y), Offset(size.width - rightPad, y),
+                    strokeWidth = 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 10f)))
+            }
+
+            // 每位成员一条折线（按时间排序，直线段连接，避免跨成员插值）
+            series.forEachIndexed { sIdx, s ->
+                if (s.points.isEmpty()) return@forEachIndexed
+                val color = seriesColors[sIdx]
+                val coords = s.points.map { Offset(xFor(it.first.measuredAtEpochMs), yFor(it.second)) }
+                for (i in 0 until coords.size - 1) {
+                    drawLine(color, coords[i], coords[i + 1], strokeWidth = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                }
+                coords.forEach { p ->
+                    drawCircle(Color.White, radius = 3.2.dp.toPx(), center = p)
+                    drawCircle(color, radius = 2.4.dp.toPx(), center = p)
+                }
+            }
+
+            // 首尾日期
+            val dateStyle = TextStyle(fontSize = 10.sp, color = labelColor)
+            val firstDate = dateFormat.format(Date(minTime.toLong()))
+            val lastDate = dateFormat.format(Date(maxTime.toLong()))
+            drawText(textMeasurer, firstDate, Offset(leftPad, size.height - bottomPad + 3.dp.toPx()), style = dateStyle)
+            val lastW = textMeasurer.measure(lastDate, dateStyle).size.width
+            drawText(textMeasurer, lastDate, Offset(size.width - rightPad - lastW, size.height - bottomPad + 3.dp.toPx()), style = dateStyle)
+        }
+
+        Spacer(Modifier.height(8.dp))
+        // 图例：每位成员一个色点 + 姓名
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center
+        ) {
+            series.forEachIndexed { idx, s ->
+                Row(
+                    modifier = Modifier.padding(horizontal = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(seriesColors[idx]))
+                    Spacer(Modifier.width(4.dp))
+                    Text(s.memberName, fontSize = 11.sp, color = labelColor)
+                }
+            }
+        }
+    }
+}
+
+/** 成员折线配色：6 个强调色循环，自动适配明暗主题。 */
+@Composable
+private fun hyperMemberColor(index: Int): Color {
+    val p = hyperPalette
+    return when (index) {
+        1 -> p.accentBlue
+        2 -> p.accentGreen
+        3 -> p.accentOrange
+        4 -> p.accentRed
+        5 -> p.accentPurple
+        else -> p.accentCyan
     }
 }
 
@@ -1275,9 +1483,13 @@ fun HistoryRecordsScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         val latest = filteredHistory.firstOrNull()
-        // 去掉「全部记录」字样：顶部状态条已显示「最近一次 … 共 N 条记录」，蓝色字已表达「全部」含义。
-        // 成员视图下仍保留「成员 XX」以区分筛选对象。
-        val filterLabel = members.firstOrNull { it.id == selectedMemberId }?.let { "成员 ${it.name}" }
+        // 副标题统一标注当前查看范围：全员显示「全部成员」，指定成员显示「成员 XX」。
+        // 无记录时也照常显示对应成员名（「还没有测量记录」由下方状态条表达），不再缺失。
+        val filterLabel = if (selectedMemberId == null || members.size <= 1) {
+            "全部成员"
+        } else {
+            members.firstOrNull { it.id == selectedMemberId }?.let { "成员 ${it.name}" } ?: "全部成员"
+        }
         var listVisible by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
             // 首帧之后再放行，让列表有一次「淡入 + 上浮」，与配对页设备列表出现的节奏一致
@@ -1288,8 +1500,8 @@ fun HistoryRecordsScreen(
         HyperPageHeroHeader(
             icon = Icons.Rounded.ReceiptLong,
             title = "数字记录明细",
-            // 副标题只给「成员范围」；不再显示「全部记录」（状态条已表达共 N 条），无筛选时留空
-            subtitle = if (latest == null) "还没有测量记录" else (filterLabel ?: ""),
+            // 副标题统一显示成员范围（全部成员 / 成员 XX），无记录时也保留人名标注
+            subtitle = filterLabel,
             heroKey = HeroKeys.RECORDS,
             onBack = onNavigateBack,
             actions = {

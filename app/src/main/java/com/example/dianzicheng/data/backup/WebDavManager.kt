@@ -20,6 +20,17 @@ import java.util.concurrent.TimeUnit
 
 import com.example.dianzicheng.domain.Sex
 
+/** 云端与本地同名成员的基础信息冲突（身高/年龄/性别任一不一致）。 */
+data class MemberInfoConflict(
+    val name: String,
+    val localHeightCm: Double,
+    val cloudHeightCm: Double,
+    val localAge: Int,
+    val cloudAge: Int,
+    val localSex: Sex,
+    val cloudSex: Sex,
+)
+
 class WebDavManager(private val dao: ScaleDao) {
 
     /**
@@ -401,42 +412,115 @@ class WebDavManager(private val dao: ScaleDao) {
         }
     }
 
-    suspend fun restoreData(url: String, user: String, pass: String): Result<String> = withContext(Dispatchers.IO) {
-        try {
-            val targetUrl = normalizeUrl(url)
-            val credential = Credentials.basic(user.trim(), pass)
-
-            val request = Request.Builder()
-                .url(targetUrl)
-                .header("Authorization", credential)
-                .get()
-                .build()
-
-            var response = executeWebDav(request)
-            if (response.code == 404) {
-                response.close()
-                val fallbackUrl = resolveFallbackFileUrl(targetUrl, credential)
-                if (fallbackUrl != null && fallbackUrl != targetUrl) {
-                    val fallbackReq = Request.Builder()
-                        .url(fallbackUrl)
-                        .header("Authorization", credential)
-                        .get()
-                        .build()
-                    response = executeWebDav(fallbackReq)
+    /**
+     * 下载云端备份并解析为 JSON（含 404 回退），供恢复与冲突预览共用。
+     * 返回 null 表示无备份/失败，错误信息通过 onError 传递。
+     */
+    private fun fetchBackupJson(url: String, user: String, pass: String, onError: (String) -> Unit): JSONObject? {
+        val targetUrl = normalizeUrl(url)
+        val credential = Credentials.basic(user.trim(), pass)
+        val request = Request.Builder()
+            .url(targetUrl)
+            .header("Authorization", credential)
+            .get()
+            .build()
+        var response = executeWebDav(request)
+        if (response.code == 404) {
+            response.close()
+            val fallbackUrl = resolveFallbackFileUrl(targetUrl, credential)
+            if (fallbackUrl != null && fallbackUrl != targetUrl) {
+                val fallbackReq = Request.Builder()
+                    .url(fallbackUrl)
+                    .header("Authorization", credential)
+                    .get()
+                    .build()
+                response = executeWebDav(fallbackReq)
+            } else {
+                onError("恢复失败，服务器上尚未找到备份文件 (HTTP 404)")
+                return null
+            }
+        }
+        return response.use { resp ->
+            if (!resp.isSuccessful) {
+                onError("恢复失败，找不到备份文件或 HTTP 状态码: ${resp.code}")
+                null
+            } else {
+                val jsonString = resp.body?.string()
+                if (jsonString.isNullOrBlank()) {
+                    onError("恢复失败，服务器返回空数据")
+                    null
                 } else {
-                    return@withContext Result.failure(Exception("恢复失败，服务器上尚未找到备份文件 (HTTP 404)"))
+                    try { JSONObject(jsonString) } catch (e: Exception) {
+                        onError("恢复失败，备份数据格式错误: ${e.localizedMessage}")
+                        null
+                    }
                 }
             }
+        }
+    }
 
-            response.use { resp ->
-                if (!resp.isSuccessful) {
-                    return@withContext Result.failure(Exception("恢复失败，找不到备份文件或 HTTP 状态码: ${resp.code}"))
+    /**
+     * 预览云端备份与本地同名成员的基础信息冲突（身高/年龄/性别），不写库。
+     * 供 UI 在恢复前弹窗让用户选择采用本地还是云端资料。
+     */
+    suspend fun previewConflicts(url: String, user: String, pass: String): Result<List<MemberInfoConflict>> =
+        withContext(Dispatchers.IO) {
+            try {
+                var err: String? = null
+                val root = fetchBackupJson(url, user, pass) { err = it } ?: return@withContext Result.failure(Exception(err ?: "恢复失败"))
+                val array = root.optJSONArray("members") ?: JSONArray()
+                val localByName = dao.getMembersList().associateBy { it.name.trim() }
+                val conflicts = mutableListOf<MemberInfoConflict>()
+                val ageCalc = com.example.dianzicheng.domain.BodyAlgorithm
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val name = obj.optString("name").ifBlank { "未命名" }.trim()
+                    val local = localByName[name] ?: continue
+                    val hasHeight = obj.has("heightCm") && !obj.isNull("heightCm")
+                    val hasBirth = obj.has("birthDateEpochMs") && !obj.isNull("birthDateEpochMs")
+                    val cloudHeight = if (hasHeight) obj.optDouble("heightCm") else local.heightCm
+                    val cloudBirth = if (hasBirth) obj.optLong("birthDateEpochMs") else local.birthDateEpochMs
+                    val cloudSexStr = obj.optString("sex", "")
+                    val cloudSex = try { Sex.valueOf(cloudSexStr) } catch (e: Exception) { local.sex }
+                    val cloudAge = if (hasBirth && cloudBirth != 0L) ageCalc.ageAt(cloudBirth) else -1
+                    val localAge = if (local.birthDateEpochMs != 0L) ageCalc.ageAt(local.birthDateEpochMs) else -1
+                    val heightDiff = kotlin.math.abs(cloudHeight - local.heightCm) > 0.5
+                    val ageDiff = cloudAge >= 0 && localAge >= 0 && cloudAge != localAge
+                    val sexDiff = cloudSexStr.isNotBlank() && cloudSex != local.sex
+                    if (heightDiff || ageDiff || sexDiff) {
+                        conflicts.add(
+                            MemberInfoConflict(
+                                name = name,
+                                localHeightCm = local.heightCm, cloudHeightCm = cloudHeight,
+                                localAge = localAge, cloudAge = cloudAge,
+                                localSex = local.sex, cloudSex = cloudSex
+                            )
+                        )
+                    }
                 }
+                Result.success(conflicts)
+            } catch (e: Exception) {
+                Log.e("WebDavManager", "Preview conflicts error", e)
+                Result.failure(Exception("检查冲突失败: ${e.localizedMessage ?: "未知错误"}"))
+            }
+        }
 
-                val jsonString = resp.body?.string() ?: return@withContext Result.failure(Exception("恢复失败，服务器返回空数据"))
-                val jsonRoot = JSONObject(jsonString)
+    /**
+     * 从 WebDAV 服务器恢复数据。
+     * @param useCloudMemberInfo 同名成员基础信息冲突时是否采用云端资料；false（默认）保留本地。
+     */
+    suspend fun restoreData(
+        url: String,
+        user: String,
+        pass: String,
+        useCloudMemberInfo: Boolean = false
+    ): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            var err: String? = null
+            val jsonRoot = fetchBackupJson(url, user, pass) { err = it }
+                ?: return@withContext Result.failure(Exception(err ?: "恢复失败"))
 
-                val membersArray = jsonRoot.optJSONArray("members") ?: JSONArray()
+            val membersArray = jsonRoot.optJSONArray("members") ?: JSONArray()
 
                 // 【同名成员合并】读取本地已有成员，建立「同名 → 本地 id」映射。
                 // 恢复时若导入成员与本地成员同名，则复用本地成员的 id（合并），
@@ -465,18 +549,19 @@ class WebDavManager(private val dao: ScaleDao) {
                     idRemap[importedId] = mergedId
 
                     val localMember = localById[mergedId]
+                    val cloudMember = MemberEntity(
+                        id = mergedId,
+                        name = importedName,
+                        sex = sexEnum,
+                        heightCm = obj.optDouble("heightCm", 170.0),
+                        birthDateEpochMs = obj.optLong("birthDateEpochMs", 946656000000L),
+                        referenceWeightKg = localMember?.referenceWeightKg ?: obj.optDouble("referenceWeightKg", 0.0)
+                    )
                     importedMembers.add(
-                        if (localMember != null) {
-                            localMember
-                        } else {
-                            MemberEntity(
-                                id = mergedId,
-                                name = importedName,
-                                sex = sexEnum,
-                                heightCm = obj.optDouble("heightCm", 170.0),
-                                birthDateEpochMs = obj.optLong("birthDateEpochMs", 946656000000L),
-                                referenceWeightKg = obj.optDouble("referenceWeightKg", 0.0)
-                            )
+                        when {
+                            localMember == null -> cloudMember
+                            useCloudMemberInfo -> cloudMember
+                            else -> localMember   // 默认保留本地资料（年龄/身高/性别）
                         }
                     )
                 }
@@ -511,11 +596,10 @@ class WebDavManager(private val dao: ScaleDao) {
                     )
                 }
 
-                // 使用事务方法批量写入，确保成员与测量记录同时成功或同时回滚
-                dao.restoreAll(importedMembers, importedMeasurements)
+            // 使用事务方法批量写入，确保成员与测量记录同时成功或同时回滚
+            dao.restoreAll(importedMembers, importedMeasurements)
 
-                Result.success("恢复成功！已导入 ${importedMembers.size} 位成员及 ${importedMeasurements.size} 条测量记录")
-            }
+            Result.success("恢复成功！已导入 ${importedMembers.size} 位成员及 ${importedMeasurements.size} 条测量记录")
         } catch (e: Exception) {
             Log.e("WebDavManager", "Restore error", e)
             Result.failure(Exception("恢复错误: ${e.localizedMessage ?: "未知错误"}"))

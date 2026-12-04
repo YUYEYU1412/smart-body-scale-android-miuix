@@ -186,7 +186,9 @@ object BodyAlgorithm {
      * @return 年龄（1~120）
      */
     fun ageAt(birthDateEpochMs: Long, atEpochMs: Long = System.currentTimeMillis()): Int {
-        if (birthDateEpochMs <= 0L) {
+        // 【修复】只有 0 才代表「未设置」；1970 年前出生的时间戳为负数，是合法生日，
+        // 旧代码用 <= 0 判断会把 56 岁以上（约 1969 年前出生）误判为未设置而强制返回 30 岁。
+        if (birthDateEpochMs == 0L) {
             AppLogger.w("BodyAlgorithm", "出生日期未设置（birthDateEpochMs=$birthDateEpochMs），使用默认年龄 30 岁参与体成分计算")
             return 30
         }
@@ -205,10 +207,23 @@ object BodyAlgorithm {
         return age.coerceIn(1, 120)
     }
 
-    /** 由整数年龄反推出生日期（取今天往前推 [age] 年），用于仅输入年龄的成员编辑场景。 */
+    /**
+     * 由整数年龄反推出生日期，用于仅输入年龄的成员编辑场景。
+     *
+     * 【修复「年龄永远小 1 岁」】旧实现取「今天往前推 age 年」（如 25 岁 → 2001-12-04），
+     * 而 [ageAt] 按称重时刻计算：历史称重日一旦早于今天，月日比较就触发 age--，
+     * 导致设置 25 岁却在详情页显示 24 岁。这里把生日定在「设定年份的 1 月 1 日」，
+     * 使同一年内任意称重时刻算出的年龄都等于设定值；跨年记录仍按称重当年年龄正确变化。
+     */
     fun birthDateFromAge(age: Int): Long {
         val c = Calendar.getInstance()
-        c.add(Calendar.YEAR, -age.coerceIn(1, 120))
+        c.set(Calendar.YEAR, c.get(Calendar.YEAR) - age.coerceIn(1, 120))
+        c.set(Calendar.MONTH, Calendar.JANUARY)
+        c.set(Calendar.DAY_OF_MONTH, 1)
+        c.set(Calendar.HOUR_OF_DAY, 0)
+        c.set(Calendar.MINUTE, 0)
+        c.set(Calendar.SECOND, 0)
+        c.set(Calendar.MILLISECOND, 0)
         return c.timeInMillis
     }
 }

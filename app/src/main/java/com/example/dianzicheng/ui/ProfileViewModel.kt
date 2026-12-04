@@ -195,6 +195,13 @@ class ProfileViewModel(
     private val _syncProgress = MutableStateFlow<String?>(null)
     val syncProgress: StateFlow<String?> = _syncProgress.asStateFlow()
 
+    /**
+     * 云端恢复前的同名成员基础信息冲突列表。非空时 UI 应弹窗让用户选择采用本地还是云端资料。
+     * 用户选择后调用 [confirmRestoreWithChoice] 执行恢复；取消调用 [dismissRestoreConflict]。
+     */
+    private val _memberConflicts = MutableStateFlow<List<com.example.dianzicheng.data.backup.MemberInfoConflict>>(emptyList())
+    val memberConflicts: StateFlow<List<com.example.dianzicheng.data.backup.MemberInfoConflict>> = _memberConflicts.asStateFlow()
+
     // ── 家庭成员管理 ─────────────────────────────────────────────────────────
 
     /**
@@ -539,10 +546,48 @@ class ProfileViewModel(
                 _statusMessage.value = "请先配置 WebDAV 服务器地址"
                 return@launch
             }
-            val result = manager.restoreData(url, user, pass)
+            // 先预览同名成员基础信息冲突，有冲突则弹窗让用户选择，不直接覆盖
+            val preview = manager.previewConflicts(url, user, pass)
+            _isOperating.value = false
+            preview.onSuccess { conflicts ->
+                if (conflicts.isNotEmpty()) {
+                    _memberConflicts.value = conflicts
+                    return@onSuccess
+                }
+                doRestore(url, user, pass, useCloudMemberInfo = false)
+            }.onFailure { err ->
+                _statusMessage.value = err.localizedMessage
+            }
+        }
+    }
+
+    /** 用户在冲突弹窗中做出选择后执行恢复。 */
+    fun confirmRestoreWithChoice(useCloudMemberInfo: Boolean) {
+        val manager = webDavManager ?: return
+        _memberConflicts.value = emptyList()
+        viewModelScope.launch {
+            _isOperating.value = true
+            val result = manager.restoreData(
+                webdavUrl.value, webdavUsername.value, webdavPassword.value,
+                useCloudMemberInfo = useCloudMemberInfo
+            )
             _isOperating.value = false
             _statusMessage.value = result.getOrElse { it.localizedMessage }
         }
+    }
+
+    /** 用户取消冲突弹窗：放弃本次恢复。 */
+    fun dismissRestoreConflict() {
+        _memberConflicts.value = emptyList()
+        _statusMessage.value = "已取消云端恢复"
+    }
+
+    private suspend fun doRestore(url: String, user: String, pass: String, useCloudMemberInfo: Boolean) {
+        val manager = webDavManager ?: return
+        _isOperating.value = true
+        val result = manager.restoreData(url, user, pass, useCloudMemberInfo)
+        _isOperating.value = false
+        _statusMessage.value = result.getOrElse { it.localizedMessage }
     }
 
     // ── 本地文件备份 ──────────────────────────────────────────────────────────

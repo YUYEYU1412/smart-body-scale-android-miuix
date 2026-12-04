@@ -220,8 +220,15 @@ fun DashboardContent(
     ) {
         HyperPageHeader(
             title = "体重秤",
-            // 去掉原来的连接状态副标题（如「准备就绪，站上秤面即可称重」）：
-            // 该行在非就绪状态也常显示「就绪」，且下方已有连接状态提示条与「请赤脚站上秤面」，属冗余。
+            // 与其他大标题页一致保留副标题，并按连接状态显示对应的动态提醒。
+            subtitle = when (uiState.connection) {
+                BleScaleClient.ConnectionState.IDLE ->
+                    if (uiState.isDeviceRemembered) "已就绪 · 赤脚站上秤面开始测量" else "等待绑定体脂秤 · 或点右上角连接"
+                BleScaleClient.ConnectionState.SCANNING -> "正在寻找体脂秤，请稍候…"
+                BleScaleClient.ConnectionState.CONNECTING -> "正在连接体脂秤…"
+                BleScaleClient.ConnectionState.CONNECTED -> "已连接 · 请赤脚站上秤面测量"
+                BleScaleClient.ConnectionState.MEASURING -> "正在测量 · 请保持站立勿移动"
+            },
             modifier = Modifier.statusBarsPadding(),
             actions = {
                 HyperIconButton(

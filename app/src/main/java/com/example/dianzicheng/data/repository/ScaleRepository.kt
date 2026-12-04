@@ -161,6 +161,13 @@ class ScaleRepository(private val dao: ScaleDao) {
         ).copy(
             id = measurement.id,
             recalcCount = measurement.recalcCount + (if (measurement.memberId != member.id) 1 else 0),
+            // 【修复】切换成员时保留最近重算时间，否则 calculate() 默认 0 会显示成 1970 年。
+            // 若发生了成员变更（重算次数+1），把时间更新为本次重算时刻。
+            lastRecalcAtEpochMs = if (measurement.memberId != member.id) {
+                System.currentTimeMillis()
+            } else {
+                measurement.lastRecalcAtEpochMs
+            },
             measuredAtEpochMs = measurement.measuredAtEpochMs,
             memberId = member.id,
             memberNameSnapshot = member.name
