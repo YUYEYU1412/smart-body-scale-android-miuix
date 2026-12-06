@@ -277,6 +277,8 @@ fun DashboardContent(
                             onSelect = { index ->
                                 if (index == 0) onSelectMember(null)
                                 else list.getOrNull(index - 1)?.let(onSelectMember)
+                                // 选中成员后立即收起菜单，符合「点选即完成」的操作预期
+                                menuHost.dismiss()
                             }
                         )
                     }

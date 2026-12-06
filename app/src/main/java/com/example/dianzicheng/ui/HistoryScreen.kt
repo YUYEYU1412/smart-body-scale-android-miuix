@@ -651,7 +651,11 @@ fun HistoryContent(
                                         color = MiuixTheme.colorScheme.onSurfaceContainer,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                Row(modifier = Modifier.weight(1.35f), verticalAlignment = Alignment.Bottom) {
+                                Row(
+                                    modifier = Modifier.weight(1.35f),
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
                                     Text(mainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                                         color = MiuixTheme.colorScheme.onSurfaceContainer)
                                     if (deltaText.isNotEmpty()) {
@@ -735,7 +739,7 @@ fun HistoryContent(
                     // 全部成员视图：数值已在上方三列展示，下方贴士随指标 tab 切换，与三列之间空一行
                     val isAllMembersTip = memberName == "全部成员" && allMemberSeries.size > 1
                     val analysisText = if (isAllMembersTip) multiMemberTrendTips(selectedMetric) else stats.healthTip
-                    if (isAllMembersTip) Spacer(Modifier.height(20.dp))
+                    if (isAllMembersTip) Spacer(Modifier.height(12.dp))
                     Text(
                         text = analysisText,
                         fontSize = 12.5.sp,
