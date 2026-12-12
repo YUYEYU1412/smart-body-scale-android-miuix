@@ -1,6 +1,8 @@
-# 智能体脂秤 · Miuix 重构版 2.2.0
+# 智能体脂秤 · Miuix 重构版 2.5.0
 
-基于 [maoziban/smart-body-scale-android](https://github.com/maoziban/smart-body-scale-android) 的 UI 重构：Material 3 → [Miuix](https://github.com/compose-miuix-ui/miuix)，按澎湃 OS 4 视觉语言重做。2.1.0 起修复了阿福体脂秤的阻抗协议与体脂算法，并新增与官方一致的三段式测量流程；2.2.0 新增指标详情与健康参考区间，并修复真机实测发现的若干问题；测量数据仅存本机。
+基于 [maoziban/smart-body-scale-android](https://github.com/maoziban/smart-body-scale-android) 的 UI 重构：Material 3 → [Miuix](https://github.com/compose-miuix-ui/miuix)，按澎湃 OS 4 视觉语言重做。2.1.0 起修复了阿福体脂秤的阻抗协议与体脂算法，并新增与官方一致的三段式测量流程；2.2.0 新增指标详情与健康参考区间；2.5.0 精简弹窗文案、优化首页与底栏，并更换正式签名；测量数据仅存本机。
+
+> ⚠️ **从 2.4.9 及更早版本升级到 2.5.0：因更换正式签名，必须先卸载旧版、再安装新版。卸载会清除本地记录，升级前请在旧版「我的 → 备份」导出数据（本地文件 / WebDAV），装好新版后导入恢复。**
 
 > 📋 完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 

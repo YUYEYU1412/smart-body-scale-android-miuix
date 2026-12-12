@@ -63,7 +63,7 @@ fun SelectScaleModelDialog(
     OverlayDialog(
         show = true,
         title = "体脂秤型号与品牌",
-        summary = "不确定就选「自动识别」，它会自动匹配协议；指定型号可提高解析成功率。",
+        summary = "不确定就选「自动识别」自动匹配协议，指定型号可提高解析成功率",
         onDismissRequest = onDismiss,
         surface = {
             Modifier

@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,7 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SettingsBluetooth
@@ -117,7 +116,6 @@ fun DashboardScreen(
     modifier: Modifier = Modifier,
     onNavigateToPairing: () -> Unit = {},
     onNavigateToMetric: (String) -> Unit = {},
-    onNavigateToDetail: (String) -> Unit = {},
     onNavigateToBodyType: (String) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -142,7 +140,6 @@ fun DashboardScreen(
         onSelectMember = { viewModel.selectMember(it) },
     onNavigateToPairing = onNavigateToPairing,
     onNavigateToMetric = onNavigateToMetric,
-    onNavigateToDetail = onNavigateToDetail,
     onNavigateToBodyType = onNavigateToBodyType,
     onToastConsumed = { viewModel.consumeMeasuredToast() },
         onConfirmSave = { viewModel.confirmPendingSave() },
@@ -159,7 +156,6 @@ fun DashboardContent(
     onSelectMember: (FamilyMember?) -> Unit,
     onNavigateToPairing: () -> Unit = {},
     onNavigateToMetric: (String) -> Unit = {},
-    onNavigateToDetail: (String) -> Unit = {},
     onNavigateToBodyType: (String) -> Unit = {},
     onToastConsumed: () -> Unit = {},
     onConfirmSave: () -> Unit = {},
@@ -253,7 +249,7 @@ fun DashboardContent(
                 HyperPill(
                     text = uiState.selectedMember?.let {
                         "${it.name} · ${if (it.sex == Sex.MALE) "男" else "女"} ${it.heightCm.toInt()}cm"
-                    } ?: "全员智能匹配",
+                    } ?: "智能匹配",
                     // 限制最大宽度，避免超长成员名把「切换」按钮顶出屏幕；文字由 HyperPill 内部 Ellipsis 省略
                     modifier = Modifier.widthIn(max = 180.dp),
                     icon = Icons.Rounded.Person,
@@ -266,12 +262,12 @@ fun DashboardContent(
                     contentColor = MiuixTheme.colorScheme.onSurfaceContainerVariant,
                     containerColor = hyperPalette.trackBackground,
                     onClick = {
-                        // 首项固定「全员智能自动匹配」（对应 selectedMember = null），后面依次是各成员
+                        // 首项固定「智能匹配」（对应 selectedMember = null），后面依次是各成员
                         val list = uiState.availableMembers
                         val selectedId = uiState.selectedMember?.id
                         menuHost.open(
                             anchorBounds = menuHost.anchorBounds,
-                            items = listOf("全员智能匹配") + list.map { it.name },
+                            items = listOf("智能匹配") + list.map { it.name },
                             selectedIndex = if (selectedId == null) 0
                             else list.indexOfFirst { it.id == selectedId } + 1,
                             onSelect = { index ->
@@ -337,7 +333,6 @@ fun DashboardContent(
                             measurement = measurement,
                             availableMembers = uiState.availableMembers,
                             unit = uiState.weightUnit,
-                            onCardClick = { onNavigateToDetail(measurement.id) },
                             onBodyTypeClick = {
                                 if (measurement.bodyFatPct > 0.0 && measurement.muscleKg > 0.0) {
                                     onNavigateToBodyType(
@@ -379,9 +374,9 @@ fun DashboardContent(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                // 与悬浮底栏共用导航区基准，避免底部手势区/导航栏高度差异导致重叠。
-                // 底栏占位 ≈ 12dp 外边距 + ~64dp 胶囊；这里留 92dp，与底栏保持约 16dp 间距。
-                .navigationBarsPadding()
+                // 固定 bottom padding，不读取 navigationBars insets：
+                // 底栏同样固定贴底（12dp），系统「手势提示条」开关不再影响两者，
+                // 卡片与底栏的间距恒定。92dp = 底栏 12dp + 胶囊约 64dp + 16dp 呼吸间距。
                 .padding(start = 16.dp, end = 16.dp, bottom = 92.dp)
         ) {
             ActionArea(
@@ -397,8 +392,8 @@ fun DashboardContent(
     // ── 弹窗 ──────────────────────────────────────────────────────────────
     OverlayDialog(
         show = uiState.showNewMemberAlert,
-        title = "发现新成员？",
-        summary = "本次体重与已有成员的参考体重差距较大，若为家庭成员称重，可稍后在「我的」页面添加新成员以获得更准确的体成分计算。",
+        title = "发现新成员",
+        summary = "本次体重与已有成员参考值差距较大，可稍后在「我的」添加成员以获得更准确的体成分计算",
         onDismissRequest = onDismissAlert,
         surface = {
             Modifier
@@ -417,9 +412,8 @@ fun DashboardContent(
 
     OverlayDialog(
         show = uiState.showSaveConfirmAlert,
-        title = "确认保存本次测量？",
-        summary = "本次体重与上次测量相差 ${WeightFormatter.format(uiState.saveConfirmDiffKg, uiState.weightUnit, 1)} ${uiState.weightUnit.label}，" +
-            "请确认是否为本人测量，以免误记。",
+        title = "确认保存测量",
+        summary = "本次体重与上次相差 ${WeightFormatter.format(uiState.saveConfirmDiffKg, uiState.weightUnit, 1)} ${uiState.weightUnit.label}，请确认是否本人测量",
         onDismissRequest = { onDiscardSave() },
         surface = {
             Modifier
@@ -889,7 +883,6 @@ fun MeasurementResultCard(
     availableMembers: List<FamilyMember>,
     unit: WeightUnit = WeightUnit.KG,
     onMetricClick: (MetricKey) -> Unit = {},
-    onCardClick: () -> Unit = {},
     onBodyTypeClick: () -> Unit = {}
 ) {
     val palette = hyperPalette
@@ -915,9 +908,7 @@ fun MeasurementResultCard(
 
     HyperCard(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp),
-        // 点击卡片空白处进入测量详情页；内部指标格有自己的 onClick，优先响应指标页
-        onClick = onCardClick
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp)
     ) {
         Column {
             Row(
@@ -948,9 +939,9 @@ fun MeasurementResultCard(
             Spacer(Modifier.height(16.dp))
 
             Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 MetricCell(
                     label = "BMI",
                     value = if (measurement.bmi > 0.0) String.format("%.1f", measurement.bmi) else "--",
@@ -977,9 +968,9 @@ fun MeasurementResultCard(
             Spacer(Modifier.height(12.dp))
 
             Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 MetricCell(
                     "肌肉量", if (hasBia) "${WeightFormatter.format(measurement.muscleKg, unit, 1)}${unit.label}" else "--",
                     status = statusFor(com.example.dianzicheng.domain.MetricKey.MUSCLE),
@@ -1056,13 +1047,14 @@ fun MeasurementResultCard(
                             fontSize = 10.5.sp, color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
                     }
                     Icon(
-                        Icons.Rounded.ExpandMore,
+                        Icons.Rounded.ChevronRight,
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.onSurfaceContainerVariant,
                         modifier = Modifier.size(16.dp)
                     )
                 }
             }
+
         }
     }
 }
@@ -1370,7 +1362,7 @@ fun SelectMemberDialog(
     OverlayDialog(
         show = true,
         title = "选择绑定成员",
-        summary = "选择成员后，系统会用其身高、年龄与性别重新计算体脂率等指标。",
+        summary = "选择后用其身高、年龄与性别重算体脂率等指标",
         onDismissRequest = onDismiss,
         surface = {
             Modifier
@@ -1380,7 +1372,7 @@ fun SelectMemberDialog(
     ) {
         Column {
             MemberOption(
-                title = "全员智能自动匹配",
+                title = "智能匹配",
                 subtitle = "按体重自动匹配家庭成员",
                 selected = currentMemberId == null,
                 icon = Icons.Rounded.AutoAwesome,

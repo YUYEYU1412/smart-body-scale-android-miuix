@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
@@ -370,10 +369,17 @@ fun MainScreen(
                         onSelect = { index -> mainPagerState.animateToPage(index) },
                         backdrop = pageBackdrop,
                         style = GlassStyles.BionicMediumRegular,
+                        // 关键：关掉 Miuix 组件内置的 navigationBars insets 处理。
+                        // GlassNavigationBar(defaultWindowInsetsPadding=true) 内部会读
+                        // WindowInsets.navigationBars.getBottom()，系统「手势提示条」开关时
+                        // 该值变化，组件会自己抬高 —— 这就是底栏顶到卡片的真正原因。
+                        // 设为 false 后底栏位置完全由外部 modifier 决定，手势条开关都不动。
+                        defaultWindowInsetsPadding = false,
+                        // 组件关闭内置 insets 后，需自己补回原本内部的 ≥24dp 底部间距，
+                        // 使底栏距屏幕底保持约 48dp（与无手势条时的原始效果一致）。
                         modifier = Modifier
                             .width(barWidth)
-                            .navigationBarsPadding()
-                            .padding(bottom = 12.dp),
+                            .padding(bottom = 36.dp),
                         selectedColor = MiuixTheme.colorScheme.primary,
                         unselectedColor = MiuixTheme.colorScheme.onSurfaceContainer
                     )

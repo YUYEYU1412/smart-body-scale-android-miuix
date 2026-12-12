@@ -933,7 +933,7 @@ fun HistoryContent(
             DetailMemberPickerDialog(
                 series = allMemberSeries,
                 title = if (pickerPurpose == "metric") "查看${selectedMetric.label}详情" else "查看测量详情",
-                summary = "选择成员，查看最新数据与解读",
+                summary = "选择成员查看最新数据与解读",
                 onSelect = { s ->
                     val purpose = pickerPurpose
                     pickerPurpose = null
@@ -1433,7 +1433,7 @@ fun MemberSelectionDialog(
     OverlayDialog(
         show = true,
         title = "切换成员",
-        summary = "只查看该成员的测量趋势与记录",
+        summary = "仅显示所选成员的测量趋势与记录",
         onDismissRequest = onDismiss,
         surface = {
             Modifier
@@ -1608,9 +1608,9 @@ fun HistoryRecordsScreen(
     measurementToDelete?.let { target ->
         OverlayDialog(
             show = true,
-            title = "确认删除",
-            summary = "确定要删除 ${dateFormat.format(Date(target.measuredAtEpochMs))} 的 " +
-                "${WeightFormatter.formatWithUnit(target.weightKg, weightUnit)} 记录吗？此操作无法撤销。",
+            title = "删除记录",
+            summary = "${dateFormat.format(Date(target.measuredAtEpochMs))} · " +
+                "${WeightFormatter.formatWithUnit(target.weightKg, weightUnit)}，删除后无法撤销",
             onDismissRequest = { measurementToDelete = null },
             surface = {
                 Modifier
@@ -1651,7 +1651,7 @@ fun HistoryRecordsScreen(
         OverlayDialog(
             show = true,
             title = "删除选中记录",
-            summary = "确定要删除选中的 $count 条记录吗？此操作无法撤销。",
+            summary = "删除选中的 $count 条记录，删除后无法撤销",
             onDismissRequest = { showBatchDeleteConfirm = false },
             surface = {
                 Modifier
@@ -2573,9 +2573,8 @@ fun RebindMemberDialog(
     val palette = hyperPalette
     OverlayDialog(
         show = true,
-        title = "重新匹配归属成员",
-        summary = "将 ${WeightFormatter.formatWithUnit(measurement.weightKg, unit)} 的记录归属给指定成员，" +
-            "系统会按其身高年龄重算全部体成分指标。",
+        title = "重新匹配成员",
+        summary = "将 ${WeightFormatter.formatWithUnit(measurement.weightKg, unit)} 归属到所选成员，并按其身高年龄重算体成分",
         onDismissRequest = onDismiss,
         surface = {
             Modifier

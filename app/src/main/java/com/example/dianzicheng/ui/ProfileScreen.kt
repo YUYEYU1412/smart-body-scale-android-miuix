@@ -292,8 +292,8 @@ fun ProfileScreen(
 
     pendingImportUri?.let { uri ->
         ConfirmDialog(
-            title = "从文件导入备份",
-            summary = "以合并方式导入：同名成员合并、相同记录 ID 覆盖，不会删除现有数据。备份文件中的单位与算法设置也会一并恢复。",
+            title = "导入备份文件",
+            summary = "同名成员合并、相同记录 ID 覆盖，单位与算法设置一并恢复，不删除现有数据",
             confirmText = "导入",
             onConfirm = {
                 pendingImportUri = null
@@ -325,7 +325,7 @@ private fun MemberConflictDialog(
     OverlayDialog(
         show = true,
         title = "成员资料冲突",
-        summary = "云端与本地存在同名成员，但身高/年龄/性别不一致。请选择采用哪一份基础资料（测量记录仍按合并导入）。",
+        summary = "同名成员身高、年龄或性别不一致，选择采用哪份资料 · 测量记录仍合并导入",
         onDismissRequest = onDismiss,
         surface = {
             Modifier
@@ -361,7 +361,7 @@ private fun MemberConflictDialog(
                 ) { Text("用云端", fontSize = 15.sp) }
             }
             Spacer(Modifier.height(8.dp))
-            Text("取消则放弃本次云端恢复", fontSize = 11.sp,
+            Text("取消即放弃本次恢复", fontSize = 11.sp,
                 color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
                 modifier = Modifier.clickable(onClick = onDismiss))
         }
@@ -721,7 +721,7 @@ fun ProfileContent(
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
                         accent = palette.accentCyan,
                         title = "关于软件",
-                        summary = "版本 2.4.9 · 查看开源项目",
+                        summary = "版本 2.5.0 · 查看开源项目",
                         onClick = {
                             try {
                                 context.startActivity(
@@ -783,8 +783,7 @@ fun ProfileContent(
     if (showRecalcConfirm) {
         ConfirmDialog(
             title = "重算历史记录",
-            summary = "将按「${selectedBodyAlgorithm.displayName}」和各成员当前的性别、身高、年龄重算全部历史体成分指标。" +
-                "原始体重、阻抗与称重时间不会改变。",
+            summary = "按「${selectedBodyAlgorithm.displayName}」与各成员当前性别、身高、年龄重算体成分 · 原始体重、阻抗与称重时间不变",
             confirmText = "开始重算",
             onConfirm = {
                 onRecalculateHistory()
@@ -796,8 +795,8 @@ fun ProfileContent(
 
     memberToDelete?.let { target ->
         ConfirmDialog(
-            title = "确认删除成员",
-            summary = "确定要删除成员「${target.name}」吗？删除后该成员的历史测量记录将保留，但不再关联到此成员。",
+            title = "删除成员",
+            summary = "「${target.name}」的历史测量记录将保留，但不再关联到此成员",
             confirmText = "删除",
             destructive = true,
             onConfirm = {
@@ -810,8 +809,8 @@ fun ProfileContent(
 
     if (showUnpairConfirmDialog) {
         ConfirmDialog(
-            title = "解除设备绑定？",
-            summary = "确定要解除与「${pairedDeviceName ?: pairedMac}」的绑定吗？解除后将暂停自动连接，直到重新绑定设备。",
+            title = "解除设备绑定",
+            summary = "解除后暂停自动连接，需重新绑定设备",
             confirmText = "解除绑定",
             destructive = true,
             onConfirm = {
@@ -1101,8 +1100,8 @@ fun AddMemberDialog(
 
     OverlayDialog(
         show = true,
-        title = if (initial == null) "添加新成员" else "编辑成员",
-        summary = "身高、年龄与性别会用于体脂率等指标计算",
+        title = if (initial == null) "添加成员" else "编辑成员",
+        summary = "身高、年龄与性别用于体脂率等指标计算",
         onDismissRequest = onDismiss,
         surface = {
             Modifier
@@ -1227,7 +1226,7 @@ fun WebDavConfigDialog(
     OverlayDialog(
         show = true,
         title = "配置 WebDAV 云同步",
-        summary = "支持坚果云、Nextcloud、OwnCloud、NAS 等标准 WebDAV 服务。",
+        summary = "支持坚果云、Nextcloud、OwnCloud、NAS 等标准 WebDAV 服务",
         onDismissRequest = onDismiss,
         surface = {
             Modifier
@@ -1308,7 +1307,7 @@ fun HealthConnectSyncDialog(
     OverlayDialog(
         show = true,
         title = "系统健康 (Health Connect)",
-        summary = "开启并授权后，可将体重、体脂率、去脂体重、骨量、身体水分写入 Android 系统健康中心。",
+        summary = "授权后将体重、体脂率、去脂体重、骨量、身体水分写入系统健康中心",
         onDismissRequest = onDismiss,
         surface = {
             Modifier
@@ -1407,7 +1406,7 @@ fun ZeppLifeConfigDialog(
     OverlayDialog(
         show = true,
         title = "Zepp Life 云端同步",
-        summary = "支持华米账号密码登录提取 Token，或直接填入免密 AppToken 直连。",
+        summary = "支持华米账号密码提取 Token，或填入免密 AppToken 直连",
         onDismissRequest = onDismiss,
         surface = {
             Modifier

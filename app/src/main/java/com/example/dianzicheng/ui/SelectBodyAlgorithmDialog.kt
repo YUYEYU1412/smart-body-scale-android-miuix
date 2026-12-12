@@ -49,7 +49,7 @@ fun SelectBodyAlgorithmDialog(
     OverlayDialog(
         show = true,
         title = "体成分计算算法",
-        summary = "不同算法给出的体脂率、肌肉量会有差异，可随时切换。",
+        summary = "不同算法的体脂率、肌肉量略有差异，可随时切换",
         onDismissRequest = onDismiss,
         surface = {
             Modifier

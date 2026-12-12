@@ -108,8 +108,8 @@ private fun FirstRunProfileDialog(
 
     OverlayDialog(
         show = true,
-        title = "完善你的基础信息",
-        summary = "用于计算 BMI、体脂率、肌肉量等指标，数据仅保存在本机。",
+        title = "完善基础信息",
+        summary = "用于计算 BMI、体脂率、肌肉量等指标，数据仅存本机",
         onDismissRequest = onDismiss,
         surface = {
             Modifier
