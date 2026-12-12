@@ -1,14 +1,24 @@
-# 智能体脂秤 · Miuix 重构版 2.5.0
+# 智能体脂秤 · Miuix 重构版
 
-基于 [maoziban/smart-body-scale-android](https://github.com/maoziban/smart-body-scale-android) 的 UI 重构：Material 3 → [Miuix](https://github.com/compose-miuix-ui/miuix)，按澎湃 OS 4 视觉语言重做。2.1.0 起修复了阿福体脂秤的阻抗协议与体脂算法，并新增与官方一致的三段式测量流程；2.2.0 新增指标详情与健康参考区间；2.5.0 精简弹窗文案、优化首页与底栏，并更换正式签名；测量数据仅存本机。
+基于 [maoziban/smart-body-scale-android](https://github.com/maoziban/smart-body-scale-android) 的 UI 重构：Material 3 → [Miuix](https://github.com/compose-miuix-ui/miuix)，按澎湃 OS 4 视觉语言重做。修复了阿福体脂秤的阻抗协议与体脂算法，新增与官方一致的三段式测量流程、指标详情与健康参考区间；持续精简文案、优化首页与底栏体验。测量数据仅存本机。
 
-> ⚠️ **从 2.4.9 及更早版本升级到 2.5.0：因更换正式签名，必须先卸载旧版、再安装新版。卸载会清除本地记录，升级前请在旧版「我的 → 备份」导出数据（本地文件 / WebDAV），装好新版后导入恢复。**
+> ⚠️ **本版更换了正式签名证书，与旧版本签名不同，无法直接覆盖安装。升级前请先在旧版「我的 → 备份」导出数据（本地文件 / WebDAV 均可），卸载旧版后再安装本版，最后导入备份恢复数据。**
+> 新证书 SHA-1：`65:49:1C:3B:65:52:70:C2:77:D7:40:C3:3F:1C:6B:81:F3:8A:15:98`
 
 > 📋 完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ---
 
-## 一、这次重构做了什么
+## 本次更新
+
+- **文案精简**：成员匹配胶囊「全员智能匹配」改为「智能匹配」，成员选择弹窗同步简化；全部弹窗 / 选择面板（成员冲突、删除记录、重新匹配成员、WebDAV / Zepp Life / 系统健康配置、体脂秤型号、体成分算法、首次引导等）标题改为短语、副标题精简为单句，去除句末句号与「确定要…吗？」等啰嗦疑问。
+- **首页体验**：体型入口图标由向下展开箭头改为向右箭头，表示进入体型详情页。
+- **底栏不再被手势提示条抬高**：关闭 `GlassNavigationBar` 内置的 navigationBars insets 处理，底栏位置固定贴底，系统「手势提示条」开或关都不再顶起底栏、不再挤压首页卡片。
+- **正式签名**：更换正式 release 签名证书，升级需卸载重装（见上方提醒）；设置页与备份元信息同步更新。
+
+---
+
+## 这次重构做了什么
 
 | 维度 | 重构前 | 重构后 |
 | --- | --- | --- |
@@ -32,7 +42,7 @@
 
 ---
 
-## 二、澎湃 OS 4 视觉实现要点
+## 澎湃 OS 4 视觉实现要点
 
 1. **液态玻璃悬浮底栏**
    使用 `miuix-blur` 的 `rememberLayerBackdrop()` 录制页面内容，再由 `Modifier.glassPanel()` 采样并做真实高斯模糊，
@@ -52,7 +62,7 @@
 
 ---
 
-## 三、技术栈与依赖
+## 技术栈与依赖
 
 ```kotlin
 // gradle/libs.versions.toml
@@ -74,7 +84,7 @@ implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc03") // 可变�
 
 ---
 
-## 四、目录结构
+## 目录结构
 
 ```
 app/src/main/java/com/example/dianzicheng/
@@ -94,7 +104,7 @@ app/src/main/java/com/example/dianzicheng/
 
 ---
 
-## 五、构建与运行
+## 构建与运行
 
 环境要求：JDK 17+（推荐 21）、Android SDK Platform 37.2、Build-Tools 36+。
 
@@ -116,7 +126,7 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 
 ---
 
-## 六、验证结果
+## 验证结果
 
 - `./gradlew :app:assembleDebug` ✅ 通过（AGP 9.5.1 / Kotlin 2.4.21 / Compose 1.13）
 - `./gradlew :app:testDebugUnitTest` ✅ 89 个用例通过（上游 18 个已失效的小米/香山/华米协议用例标注 `@Ignore`，因上游已移除对应 `ScaleModel` 枚举）
@@ -127,33 +137,35 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 
 ---
 
-## 七、上游与许可
+## 上游与许可
 
 - 上游：`maoziban/smart-body-scale-android`（Apache-2.0），业务逻辑、协议解析、BIA 算法均保留原实现。
 - UI 库：[compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix)（Apache-2.0）。
 - 本重构仅改动 `ui/` 层与构建配置，数据层与领域层未做语义修改。
 
-## 八、框架层对齐 AppMarket（v2）
+---
+
+## 框架层对齐 AppMarket
 
 参考 `gitlab.com/FengGuan/AppMarket`（同为 Miuix 项目）重做了主框架，四个落点：
 
-### 1. 页面切换：Pager + 弹簧
+### 页面切换：Pager + 弹簧
 `ui/nav/PagerNavigation.kt` 移植了对方的曲线：刚度 `322.2`、阻尼系数 `32.31`
 （阻尼比 ≈ 0.9，快速启动 + 极轻回弹、不振荡）。三个标签页放进 `HorizontalPager`，
 点底栏用 `springAnimateToPage` 手动推进每一帧位移，左右滑动与点击切页手感一致；
 子页面仍走 `NavHost`，但 `enterTransition` 复用同一条曲线的位移版本。
 
-### 2. 模糊：layerBackdrop 分层
+### 模糊：layerBackdrop 分层
 `rememberLayerBackdrop()` 录制「背景光晕 + 页面内容」，底栏与下拉面板从中取像素做
 真实高斯模糊。**关键约束**：任何玻璃表面都不能画在采样节点内部，否则采样到含自身的
 图层 → 渲染树自引用 → hwui `prepareTreeImpl` 无限递归 → SIGSEGV。
 所以底栏与 `GlassMenuHost` 都作为采样 `Box` 的**兄弟节点**存在。
 
-### 3. 悬浮底栏：OS4 仿生液态
+### 悬浮底栏：OS4 仿生液态
 `GlassNavigationBar(style = GlassStyles.BionicMediumRegular)`。它默认吃满父约束，
 必须按内容宽度收窄：每项 76dp、整条触到「屏宽 - 32dp」时线性压缩到每项 68dp。
 
-### 4. 选择菜单：两种形态
+### 选择菜单：两种形态
 - `GlassSelectRow`（`ui/components/GlassSelect.kt`）—— 设置行形态，包
   `GlassDropdownPreference`，点行原位展开、当前项打勾，用于「体成分计算算法」。
 - `GlassMenuHost`（`ui/components/GlassMenu.kt`）—— 胶囊/图标形态，包
@@ -161,6 +173,7 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
   用于首页「切换」成员。宿主挂在主框架根层，由 `LocalGlassMenuHost` 下发。
 
 ### 一并修掉的线上问题
+
 | 现象 | 根因 | 处理 |
 | --- | --- | --- |
 | 点开任何弹窗就闪退 | `activity-compose 1.8.0` 未实现 `NavigationEventDispatcherOwner`，miuix 弹窗内的 `NavigationBackHandler` 抛 `IllegalStateException` | 升到 `1.12.4`（内含 `navigationevent 1.0.2`） |
@@ -171,7 +184,9 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 验证：`assembleDebug` 通过；单测 89 项、0 失败（18 项上游协议用例 `@Ignore`）；
 真机（Android 17 / HyperOS V816）逐屏点击无崩溃，截图见 `shots/device/index.html`。
 
-### 九、转场与导航细节（v3）
+---
+
+## 转场与导航细节
 
 - **一镜到底**：`ui/nav/HeroTransition.kt` 提供 `Modifier.hero(key)`，
   基于 `SharedTransitionLayout` + `sharedElement`。首页右上角「设备与配对」
@@ -184,9 +199,11 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 - **指标切换**：`体重 / BMI / 体脂率` 原先自绘静态背景，现改用与上方时间范围同一个
   `HyperSegmentedControl`，滑块弹性跟手、文字同步变色。
 
-## 十、2.0.0（多设备支持 + 排版修正）
+---
 
-### 1. 恢复全品牌多设备支持
+## 多设备支持与排版修正
+
+### 恢复全品牌多设备支持
 从 `github.com/maoziban/smart-body-scale-android` 原始仓库还原了三处被裁剪的实现：
 
 | 文件 | 还原内容 |
@@ -201,21 +218,18 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 选中项显示打勾与「唤醒方式」，与「体成分计算算法」弹窗同一套圆角选项块样式；
 入口是「我的 → 应用设置 → 体脂秤型号与品牌」，选择结果持久化到 DataStore。
 
-### 2. 测量详情页排版
+### 测量详情页排版
 - 头部改用 `HyperPageHeroHeader`，与记录明细、配对页统一为「图标块 + 26sp 标题 + 右上返回」
 - 数值 / `kg` / 成员胶囊收进同一行基线：`kg` 紧跟数字，成员胶囊靠右，卡片内容由居中改左对齐
 - 卡片内与头部重复的时间戳移除
 - 指标区从 `3+3+1`（电阻抗单独占一格、右侧留两个空格）改为整齐的 **3×2**，
   电阻抗作为原始传感读数并入「计算依据」行（`… · 阻抗 1344Ω`）
 
-### 3. 版本
-`versionCode 20` / `versionName 2.0.0`，应用内「关于软件」同步显示 2.0.0。
-
 ---
 
-## 十一、2.1.0（AFU 阻抗修复 + 三段式测量流程）
+## AFU 阻抗修复与三段式测量流程
 
-### 1. 核心：修复阿福体脂秤阻抗恒为 1344Ω
+### 核心：修复阿福体脂秤阻抗恒为 1344Ω
 
 此前体脂率等指标完全错误（曾算出 34.2%，官方为 27.7%）。对照社区逆向项目 `WeighTrace` 与实测日志逐字节定位并修复：
 
@@ -226,44 +240,42 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 
 **真机效果**：阻抗从恒定 1344Ω 变为真实值（446/459/461Ω 等），体脂率 27.1%~27.5%，与官方 App 27.7% 误差 0.2%~0.6%。
 
-### 2. 三段式测量进度条
+### 三段式测量进度条
 
 首页新增与官方阿福 App 一致的进度条：**体重测量 → 体脂测量 → 测量完成**，Miuix 风格（居中收敛、小节点、细连接线、进行中呼吸动效）。新增 `weightStable` 状态，只有体重真正稳定保持才进入体脂测量阶段；修复「一碰秤就完成」；体脂测量中下秤立即兜底保存体重，支持只量体重即称即走。
 
-### 3. 其它修复
+### 其它修复
 
 - 配对页底部两按钮样式统一并加间距；首页「还未绑定体脂秤」卡片不再遮挡进度条。
 - WebDAV 恢复时同名成员合并，测量记录 `memberId` 同步重映射。
 - Zepp Life 上传接口改为 `api-mifit.zepp.com` 的 `weightRecords`（旧接口 404）；登录体系迁移到小米账号尚未实施。
 - 修复小米体脂秤 2 控制位偏移（稳定/阻抗/斤/离秤标志在 byte1）。
 
-### 4. 版本与验证
-`versionCode 22` / `versionName 2.1.0`；单元测试 103 项通过；真机完成完整称重链路验证。
+### 验证
+单元测试 103 项通过；真机完成完整称重链路验证。
 
 ---
 
-## 十二、2.2.0（指标详情 + 真机问题修复）
+## 指标详情与真机问题修复
 
-### 1. 指标详情与健康参考
+### 指标详情与健康参考
 - 首页体成分卡、历史趋势洞察卡、测量详情里的 BMI / 体脂率 / 水分 / 肌肉量 / 蛋白质 / 骨量均可点击进入统一的指标详情页。
 - 详情页展示分段参考区间、当前评级、指标解释、分析、运动建议与饮食建议；BMI 采用中国标准 18.5 / 24 / 28，体脂率按性别区分。
 - 历史趋势洞察卡同步显示彩色参考区间条与当前评级；游标改为细竖线，不再遮挡彩色条。
 
-### 2. 真机问题修复
+### 真机问题修复
 - 冷启动时 BLE 推 `0.0` 不再被误判为「离秤」，首页不再一打开就显示「测量完成」。
 - 指标详情页卡片内容改为纵向排列，修复文字/数值/区间条全部重叠的问题；顶部七项指标 tab 可点击切换。
 - 记录明细里的成员胶囊文字不再变成空圆点；超长成员名省略且不会顶走相邻控件。
 - 体重差异 ≥5kg 的确认弹窗推迟到阻抗到达或下秤最终保存阶段，不再在体重稳定刚结束时弹出。
 
-### 3. 版本与验证
-`versionCode 23` / `versionName 2.2.0`；构建与单元测试通过；真机验证首屏阶段、指标详情跳转与 tab 切换、成员胶囊显示。
+### 验证
+构建与单元测试通过；真机验证首屏阶段、指标详情跳转与 tab 切换、成员胶囊显示。
 
-## v2.3.0
+---
 
-`versionCode 25` / `versionName 2.3.0`。汇总 v2.2.5 的全部改动（锁定包即落库、kg/斤 切换、体脂失败置灰、首页底栏重叠修复、release 包性能修复），不含本地桌面小组件。
+## 数据备份与体验优化
 
-本版起使用独立正式 release 签名密钥（凭据存于仓库外 `local.properties`，不进 Git）。**从 GitHub 上的 v2.2.5 升级需先卸载旧版再安装**；本地称重记录请先通过应用内 WebDAV 备份导出。详见 [CHANGELOG.md](CHANGELOG.md)。
-
-## v2.3.5
-
-`versionCode 26` / `versionName 2.3.5`。新增本地数据备份导入导出（SAF 文件选择器、UTF-8 JSON、合并导入、不含账号凭据），优化称重数字跳动（去补间动画、真实值节流、锁定即对齐秤值），并新增「刷新速度」正常/快速开关。沿用 2.3.0 的正式签名，**可直接覆盖升级、无需卸载**。详见 [CHANGELOG.md](CHANGELOG.md)。
+- **本地数据备份导入导出**：SAF 文件选择器、UTF-8 JSON、合并导入、不含账号凭据。
+- **称重数字优化**：去补间动画、真实值节流、锁定即对齐秤值，并新增「刷新速度」正常 / 快速开关。
+- **独立正式签名**：使用独立正式 release 签名密钥（凭据存于仓库外 `local.properties`，不进 Git）。
