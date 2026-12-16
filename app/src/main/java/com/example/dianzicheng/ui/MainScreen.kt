@@ -445,7 +445,10 @@ private fun MainTabPager(
 
             else -> ProfileScreen(
                 viewModel = profileViewModel,
-                onNavigateToPairing = onNavigateToPairing
+                onNavigateToPairing = onNavigateToPairing,
+                // 解绑必须断开 BLE 连接并复位连接状态，否则清空 MAC 后蓝牙回调仍可能
+                // 访问已失效的配对状态，偶发闪退。forgetDevice 内部会清 MAC。
+                onResetPairing = { scaleViewModel.forgetDevice() }
             )
         }
     }
