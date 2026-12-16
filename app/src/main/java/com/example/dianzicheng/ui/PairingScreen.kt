@@ -182,7 +182,7 @@ fun PairingScreen(
                 HyperPageHeroHeader(
                     icon = Icons.Rounded.Bluetooth,
                     title = "绑定体脂秤",
-                    subtitle = "仅连接你自己家的秤，避免误连附近设备",
+                    subtitle = "仅连接您的秤，避免误连附近的设备",
                     heroKey = HeroKeys.PAIRING,
                     onBack = onNavigateBack
                 )
