@@ -217,13 +217,17 @@ fun DashboardContent(
         HyperPageHeader(
             title = "体重秤",
             // 与其他大标题页一致保留副标题，并按连接状态显示对应的动态提醒。
-            subtitle = when (uiState.connection) {
-                BleScaleClient.ConnectionState.IDLE ->
-                    if (uiState.isDeviceRemembered) "已就绪 · 赤脚站上秤面开始测量" else "等待绑定体脂秤 · 或点右上角连接"
-                BleScaleClient.ConnectionState.SCANNING -> "正在寻找体脂秤，请稍候…"
-                BleScaleClient.ConnectionState.CONNECTING -> "正在连接体脂秤…"
-                BleScaleClient.ConnectionState.CONNECTED -> "已连接 · 请赤脚站上秤面测量"
-                BleScaleClient.ConnectionState.MEASURING -> "正在测量 · 请保持站立勿移动"
+            // 蓝牙关闭时优先提示开启蓝牙：此时既无法扫描也无法连接，「寻找中 / 已就绪」都是误导。
+            subtitle = when {
+                !uiState.isBluetoothEnabled -> "手机蓝牙已关闭 · 开启后自动连接"
+                else -> when (uiState.connection) {
+                    BleScaleClient.ConnectionState.IDLE ->
+                        if (uiState.isDeviceRemembered) "已就绪 · 赤脚站上秤面开始测量" else "等待绑定体脂秤 · 或点右上角连接"
+                    BleScaleClient.ConnectionState.SCANNING -> "正在寻找体脂秤，请稍候…"
+                    BleScaleClient.ConnectionState.CONNECTING -> "正在连接体脂秤…"
+                    BleScaleClient.ConnectionState.CONNECTED -> "已连接 · 请赤脚站上秤面测量"
+                    BleScaleClient.ConnectionState.MEASURING -> "正在测量 · 请保持站立勿移动"
+                }
             },
             modifier = Modifier.statusBarsPadding(),
             actions = {
@@ -1150,7 +1154,7 @@ private fun ActionArea(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "绑定后 App 只会连接这台秤，避免误连邻居家的设备",
+                        text = "绑定后，App 仅连接这台秤，避免误连附近设备",
                         fontSize = 12.5.sp,
                         color = MiuixTheme.colorScheme.onSurfaceContainerVariant
                     )
@@ -1288,6 +1292,31 @@ private fun ActionArea(
             }
         }
 
+        // 连接中：显示进行中状态，不能出现绿色对勾/「已连接」——GATT 可能失败，
+        // 此时报成功会与顶部状态胶囊矛盾（图2的问题）。与顶部副标题、状态胶囊保持同一套状态源。
+        uiState.connection == BleScaleClient.ConnectionState.CONNECTING -> {
+            HyperCard(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ScanningDots(color = palette.accentOrange)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "正在连接体脂秤",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MiuixTheme.colorScheme.onSurfaceContainer
+                        )
+                        Text(
+                            text = "正在与秤建立连接，请稍候",
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        // 走到这里只剩 CONNECTED / MEASURING：GATT 已真正连上，才显示成功对勾。
         else -> {
             HyperCard(modifier = Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
