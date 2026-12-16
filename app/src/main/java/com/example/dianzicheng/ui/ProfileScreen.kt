@@ -116,7 +116,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun ProfileScreen(
     viewModel: ProfileViewModel,
     modifier: Modifier = Modifier,
-    onNavigateToPairing: () -> Unit = {}
+    onNavigateToPairing: () -> Unit = {},
+    // 解绑设备回调：由外层注入「断开蓝牙连接 + 复位状态 + 清 MAC」的完整逻辑（ScaleViewModel.forgetDevice）。
+    // 不能只用 viewModel.resetPairing()（仅清 DataStore），否则蓝牙链路仍在跑，偶发闪退。
+    onResetPairing: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val members by viewModel.members.collectAsState()
@@ -188,7 +191,12 @@ fun ProfileScreen(
         onDeleteMember = { viewModel.deleteMember(it) },
         onUpdateMember = { viewModel.updateMember(it) },
         onRecalculateHistory = { viewModel.recalculateAllHistory() },
-        onResetPairing = { viewModel.resetPairing() },
+        onResetPairing = {
+            // 优先走外层注入的完整解绑（断开 BLE + 复位状态 + 清 MAC）；
+            // 未提供时兜底仍清 DataStore，避免缓存残留。
+            onResetPairing()
+            viewModel.resetPairing()
+        },
         onNavigateToPairing = onNavigateToPairing,
         pairedMac = pairedMac,
         pairedDeviceName = pairedDeviceName,
@@ -721,7 +729,7 @@ fun ProfileContent(
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
                         accent = palette.accentCyan,
                         title = "关于软件",
-                        summary = "版本 2.5.0 · 查看开源项目",
+                        summary = "版本 2.5.1 · 查看开源项目",
                         onClick = {
                             try {
                                 context.startActivity(
