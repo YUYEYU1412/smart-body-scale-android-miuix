@@ -26,14 +26,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dianzicheng.domain.BodyAlgorithmType
+import com.example.dianzicheng.ui.components.glassDialogSurfaceForApp
 import com.example.dianzicheng.ui.theme.hyperPalette
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -51,11 +50,7 @@ fun SelectBodyAlgorithmDialog(
         title = "体成分计算算法",
         summary = "不同算法的体脂率、肌肉量略有差异，可随时切换",
         onDismissRequest = onDismiss,
-        surface = {
-            Modifier
-                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
-                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
-        }
+        surface = glassDialogSurfaceForApp()
     ) {
         Column {
             BodyAlgorithmType.entries.forEach { algorithm ->

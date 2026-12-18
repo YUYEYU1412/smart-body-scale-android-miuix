@@ -73,8 +73,6 @@ import com.example.dianzicheng.domain.ScaleModel
 import com.example.dianzicheng.ui.components.HyperBackground
 import com.example.dianzicheng.ui.components.HyperCard
 import com.example.dianzicheng.ui.components.SubPageBackButton
-import com.example.dianzicheng.ui.nav.HeroKeys
-import com.example.dianzicheng.ui.nav.hero
 import com.example.dianzicheng.ui.components.HyperPill
 import com.example.dianzicheng.ui.theme.hyperPalette
 import kotlinx.coroutines.delay
@@ -183,7 +181,6 @@ fun PairingScreen(
                     icon = Icons.Rounded.Bluetooth,
                     title = "绑定体脂秤",
                     subtitle = "仅连接您的秤，避免误连附近的设备",
-                    heroKey = HeroKeys.PAIRING,
                     onBack = onNavigateBack
                 )
 

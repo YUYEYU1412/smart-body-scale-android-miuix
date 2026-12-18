@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dianzicheng.data.local.AppLogger
 import com.example.dianzicheng.domain.Sex
+import com.example.dianzicheng.ui.components.glassDialogSurfaceForApp
 import com.example.dianzicheng.ui.theme.hyperPalette
 import java.util.Calendar
 import top.yukonga.miuix.kmp.basic.Button
@@ -39,8 +40,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 object FirstRunProfileState {
@@ -111,11 +110,7 @@ private fun FirstRunProfileDialog(
         title = "完善基础信息",
         summary = "用于计算 BMI、体脂率、肌肉量等指标，数据仅存本机",
         onDismissRequest = onDismiss,
-        surface = {
-            Modifier
-                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
-                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
-        }
+        surface = glassDialogSurfaceForApp()
     ) {
         Column {
             TextField(

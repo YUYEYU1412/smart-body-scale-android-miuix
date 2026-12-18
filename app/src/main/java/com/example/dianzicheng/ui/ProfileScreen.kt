@@ -88,6 +88,7 @@ import com.example.dianzicheng.ui.components.HyperEmptyState
 import com.example.dianzicheng.ui.components.HyperIconButton
 import com.example.dianzicheng.ui.components.GlassSelectRow
 import com.example.dianzicheng.ui.components.LocalPageBackdrop
+import com.example.dianzicheng.ui.components.glassDialogSurfaceForApp
 import com.example.dianzicheng.ui.components.HyperPageHeader
 import com.example.dianzicheng.ui.components.HyperPill
 import com.example.dianzicheng.ui.components.HyperSectionTitle
@@ -104,8 +105,6 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -335,11 +334,7 @@ private fun MemberConflictDialog(
         title = "成员资料冲突",
         summary = "同名成员身高、年龄或性别不一致，选择采用哪份资料 · 测量记录仍合并导入",
         onDismissRequest = onDismiss,
-        surface = {
-            Modifier
-                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
-                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
-        }
+        surface = glassDialogSurfaceForApp()
     ) {
         Column {
             conflicts.take(5).forEach { c ->
@@ -729,7 +724,7 @@ fun ProfileContent(
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
                         accent = palette.accentCyan,
                         title = "关于软件",
-                        summary = "版本 2.5.1 · 查看开源项目",
+                        summary = "版本 2.7.0 · 查看开源项目",
                         onClick = {
                             try {
                                 context.startActivity(
@@ -1055,11 +1050,7 @@ fun ConfirmDialog(
         title = title,
         summary = summary,
         onDismissRequest = onDismiss,
-        surface = {
-            Modifier
-                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
-                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
-        }
+        surface = glassDialogSurfaceForApp()
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1111,11 +1102,7 @@ fun AddMemberDialog(
         title = if (initial == null) "添加成员" else "编辑成员",
         summary = "身高、年龄与性别用于体脂率等指标计算",
         onDismissRequest = onDismiss,
-        surface = {
-            Modifier
-                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
-                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
-        }
+        surface = glassDialogSurfaceForApp()
     ) {
         Column {
             TextField(
@@ -1236,11 +1223,7 @@ fun WebDavConfigDialog(
         title = "配置 WebDAV 云同步",
         summary = "支持坚果云、Nextcloud、OwnCloud、NAS 等标准 WebDAV 服务",
         onDismissRequest = onDismiss,
-        surface = {
-            Modifier
-                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
-                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
-        }
+        surface = glassDialogSurfaceForApp()
     ) {
         Column {
             TextField(
@@ -1317,11 +1300,7 @@ fun HealthConnectSyncDialog(
         title = "系统健康 (Health Connect)",
         summary = "授权后将体重、体脂率、去脂体重、骨量、身体水分写入系统健康中心",
         onDismissRequest = onDismiss,
-        surface = {
-            Modifier
-                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
-                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
-        }
+        surface = glassDialogSurfaceForApp()
     ) {
         Column {
             Row(
@@ -1416,11 +1395,7 @@ fun ZeppLifeConfigDialog(
         title = "Zepp Life 云端同步",
         summary = "支持华米账号密码提取 Token，或填入免密 AppToken 直连",
         onDismissRequest = onDismiss,
-        surface = {
-            Modifier
-                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
-                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
-        }
+        surface = glassDialogSurfaceForApp()
     ) {
         // 内容可滚动 + 键盘避让，避免 User ID 输入框被键盘遮挡
         Column(
@@ -1574,11 +1549,7 @@ fun LogViewerDialog(
         title = "运行日志",
         summary = "${entries.size} 条记录 · 用于排查蓝牙连接问题",
         onDismissRequest = onDismiss,
-        surface = {
-            Modifier
-                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
-                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
-        }
+        surface = glassDialogSurfaceForApp()
     ) {
         Column {
             Row(

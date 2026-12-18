@@ -175,6 +175,37 @@ fun 电子秤Theme(
     }
 }
 
+/**
+ * 一镜到底转场中「源控件真实底色」的不透明近似，用作 Miuix veil 的 sourceColor。
+ *
+ * 原理（Miuix NavExpandRenderer）：返回末段 veil 用 surfaceColor 覆盖在「源控件录制的真实图像」
+ * 之上并逐渐淡出。要不闪，veil 最后一帧颜色必须 == 源控件真实底色。
+ * 源控件（指标格/分析行）的底色是半透明 trackBackground 叠加在卡片上：
+ * - 浅色：0x0F000000(6%黑) 叠白卡 0xFFFFFF → 0xFFF0F0F0
+ * - 深色：0x1FFFFFFF(12%白) 叠深卡 0xFF17181C → 0xFF333438
+ * （全局 veil 用 pageTop，转场时从 pageTop 渐变到这里，落位即源控件色，无突变。）
+ */
+val HyperOsPalette.cardVeilColor: Color
+    get() = if (isDark) Color(0xFF333438) else Color(0xFFF0F0F0)
+
+/**
+ * 一镜到底 veil 色 —— 白卡（surfaceContainer）。用于记录卡、详情顶部大卡等白底控件。
+ */
+val HyperOsPalette.whiteCardVeilColor: Color
+    get() = if (isDark) Color(0xFF17181C) else Color.White
+
+/**
+ * 一镜到底 veil 色 —— 淡绿体型卡（accentGreen 叠白卡）。
+ */
+val HyperOsPalette.greenCardVeilColor: Color
+    get() = if (isDark) Color(0xFF163128) else Color(0xFFD9F3E7)
+
+/**
+ * 一镜到底 veil 色 —— 淡蓝 pill（primary 叠白卡）。
+ */
+val HyperOsPalette.bluePillVeilColor: Color
+    get() = if (isDark) Color(0xFF1A2333) else Color(0xFFEBF2FF)
+
 /** 数字专用字重，澎湃 OS 的“大字号 + 粗字重”观感。 */
 val HyperNumberWeight = FontWeight.Bold
 val HyperCardRadius = 22.dp

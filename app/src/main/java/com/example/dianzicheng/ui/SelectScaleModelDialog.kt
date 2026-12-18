@@ -31,14 +31,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dianzicheng.domain.ScaleModel
+import com.example.dianzicheng.ui.components.glassDialogSurfaceForApp
 import com.example.dianzicheng.ui.theme.hyperPalette
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -65,11 +64,7 @@ fun SelectScaleModelDialog(
         title = "体脂秤型号与品牌",
         summary = "不确定就选「自动识别」自动匹配协议，指定型号可提高解析成功率",
         onDismissRequest = onDismiss,
-        surface = {
-            Modifier
-                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
-                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
-        }
+        surface = glassDialogSurfaceForApp()
     ) {
         Column {
             Column(

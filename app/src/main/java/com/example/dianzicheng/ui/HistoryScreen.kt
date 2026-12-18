@@ -87,6 +87,7 @@ import com.example.dianzicheng.domain.FamilyMember
 import com.example.dianzicheng.domain.Sex
 import com.example.dianzicheng.domain.WeightFormatter
 import com.example.dianzicheng.domain.WeightUnit
+import com.example.dianzicheng.ui.components.glassDialogSurfaceForApp
 import com.example.dianzicheng.ui.components.HyperCard
 import com.example.dianzicheng.ui.components.HyperEmptyState
 import com.example.dianzicheng.ui.components.HyperHeroEmptyState
@@ -99,8 +100,11 @@ import com.example.dianzicheng.ui.components.HyperSectionTitle
 import com.example.dianzicheng.ui.components.HyperSegmentedControl
 import com.example.dianzicheng.ui.components.HyperStatusBanner
 import com.example.dianzicheng.ui.components.SubPageBackButton
-import com.example.dianzicheng.ui.nav.HeroKeys
-import com.example.dianzicheng.ui.nav.hero
+import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
+import com.example.dianzicheng.ui.theme.cardVeilColor
+import com.example.dianzicheng.ui.theme.greenCardVeilColor
+import com.example.dianzicheng.ui.theme.whiteCardVeilColor
+import com.example.dianzicheng.ui.theme.bluePillVeilColor
 import com.example.dianzicheng.ui.theme.hyperPalette
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -114,8 +118,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -431,8 +433,17 @@ fun HistoryContent(
                     HyperIconButton(
                         icon = Icons.Rounded.ReceiptLong,
                         contentDescription = "数字记录明细",
-                        // 一镜到底：点进记录明细后，这枚图标飞到新页面头部
-                        modifier = Modifier.hero(HeroKeys.RECORDS),
+                        // 一镜到底源：记录明细页从这枚按钮展开；不透明实底避免返回闪色
+                        background = hyperPalette.cardVeilColor,
+                        modifier = Modifier.then(
+                            if (com.example.dianzicheng.ui.nav.LocalInNavDisplay.current) {
+                                Modifier.navTransitionSource(
+                                    com.example.dianzicheng.ui.nav.AppRoute.Records,
+                                    containerColor = hyperPalette.cardVeilColor,
+                                    sourceKey = "trend_records_button",
+                                )
+                            } else Modifier
+                        ),
                         onClick = onRecordsClick
                     )
                     if (unreadRecordCount > 0) {
@@ -750,6 +761,18 @@ fun HistoryContent(
                     )
 
                     // 联通性：点此进入当前指标的指标详情页，点测量记录进入测量详情页
+                    // 一镜到底源：预先算出目标 Route，仅在单成员（确定跳转）时标记源
+                    val singleMember = !(memberName == "全部成员" && allMemberSeries.size > 1)
+                    val trendMetricPath = if (singleMember) stats.latest?.let { (m, _) ->
+                        val sex = isMale?.let { male -> if (male) com.example.dianzicheng.domain.Sex.MALE else com.example.dianzicheng.domain.Sex.FEMALE }
+                            ?: com.example.dianzicheng.domain.Sex.FEMALE
+                        val age = m.ageUsed.takeIf { it > 0 } ?: 30
+                        val heightCm = m.heightCmUsed.takeIf { it > 0 } ?: 170.0
+                        val values = com.example.dianzicheng.domain.MetricKey.entries
+                            .associateWith { k -> com.example.dianzicheng.domain.MetricCatalog.valueOf(k, m) ?: 0.0 }
+                        buildMetricGuideRoute(selectedMetric.toMetricKey(), values, sex, age, m.weightKg, heightCm)
+                    } else null
+                    val trendDetailId = if (singleMember) stats.latest?.first?.id else null
                     Spacer(Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -757,10 +780,19 @@ fun HistoryContent(
                     ) {
                         HyperPill(
                             text = "查看${selectedMetric.label}详情",
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).then(
+                                if (trendMetricPath != null && com.example.dianzicheng.ui.nav.LocalInNavDisplay.current) {
+                                    Modifier.navTransitionSource(
+                                        com.example.dianzicheng.ui.nav.AppRoute.Metric(trendMetricPath),
+                                        containerColor = hyperPalette.bluePillVeilColor,
+                                        sourceKey = "trend_metric_pill",
+                                    )
+                                } else Modifier
+                            ),
                             icon = Icons.Rounded.Info,
                             contentColor = MiuixTheme.colorScheme.primary,
-                            containerColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f),
+                            // 不透明实底 = veil 色，避免录制层二次叠加导致返回闪色
+                            containerColor = hyperPalette.bluePillVeilColor,
                             centerContent = true,
                             onClick = {
                                 if (memberName == "全部成员" && allMemberSeries.size > 1) {
@@ -778,9 +810,19 @@ fun HistoryContent(
                         )
                         HyperPill(
                             text = "查看测量详情",
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).then(
+                                if (trendDetailId != null && com.example.dianzicheng.ui.nav.LocalInNavDisplay.current) {
+                                    Modifier.navTransitionSource(
+                                        com.example.dianzicheng.ui.nav.AppRoute.Detail(trendDetailId),
+                                        containerColor = hyperPalette.cardVeilColor,
+                                        sourceKey = "trend_detail_pill",
+                                    )
+                                } else Modifier
+                            ),
                             icon = Icons.Rounded.ReceiptLong,
                             centerContent = true,
+                            // 不透明实底 = veil 色，避免录制层二次叠加导致返回闪色
+                            containerColor = hyperPalette.cardVeilColor,
                             onClick = {
                                 if (memberName == "全部成员" && allMemberSeries.size > 1) {
                                     pickerPurpose = "detail"
@@ -819,24 +861,30 @@ fun HistoryContent(
                                 color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
                             Spacer(Modifier.height(12.dp))
                             perMember.forEach { (s, m, eval) ->
+                                val memberAge = if (s.birthDateEpochMs != 0L)
+                                    com.example.dianzicheng.domain.BodyAlgorithm.ageAt(s.birthDateEpochMs, m.measuredAtEpochMs)
+                                else (m.ageUsed.takeIf { it > 0 } ?: 30)
+                                val memberBodyPath = com.example.dianzicheng.ui.buildBodyTypeRoute(
+                                    m.bodyFatPct, m.muscleKg, m.weightKg, s.sex, memberAge
+                                )
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .then(
+                                            if (com.example.dianzicheng.ui.nav.LocalInNavDisplay.current) {
+                                                Modifier.navTransitionSource(
+                                                    com.example.dianzicheng.ui.nav.AppRoute.BodyType(memberBodyPath),
+                                                    containerColor = hyperPalette.cardVeilColor,
+                                                    sourceKey = "trend_body_${s.memberName}",
+                                                )
+                                            } else Modifier
+                                        )
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(palette.trackBackground)
+                                        .background(palette.cardVeilColor)
                                         .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null,
-                                            onClick = {
-                                                val age = if (s.birthDateEpochMs != 0L)
-                                                    com.example.dianzicheng.domain.BodyAlgorithm.ageAt(s.birthDateEpochMs, m.measuredAtEpochMs)
-                                                else (m.ageUsed.takeIf { it > 0 } ?: 30)
-                                                onBodyTypeClick(
-                                                    com.example.dianzicheng.ui.buildBodyTypeRoute(
-                                                        m.bodyFatPct, m.muscleKg, m.weightKg, s.sex, age
-                                                    )
-                                                )
-                                            }
+                                            onClick = { onBodyTypeClick(memberBodyPath) }
                                         )
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -869,17 +917,22 @@ fun HistoryContent(
                     )
                     if (bodyEval != null) {
                         Spacer(Modifier.height(12.dp))
+                        val trendBodyPath = com.example.dianzicheng.ui.buildBodyTypeRoute(
+                            latestMeasurement.bodyFatPct, latestMeasurement.muscleKg,
+                            latestMeasurement.weightKg, sex, age
+                        )
                         HyperCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(16.dp),
-                            onClick = {
-                                onBodyTypeClick(
-                                    com.example.dianzicheng.ui.buildBodyTypeRoute(
-                                        latestMeasurement.bodyFatPct, latestMeasurement.muscleKg,
-                                        latestMeasurement.weightKg, sex, age
+                            modifier = Modifier.fillMaxWidth().then(
+                                if (com.example.dianzicheng.ui.nav.LocalInNavDisplay.current) {
+                                    Modifier.navTransitionSource(
+                                        com.example.dianzicheng.ui.nav.AppRoute.BodyType(trendBodyPath),
+                                        containerColor = hyperPalette.greenCardVeilColor,
+                                        sourceKey = "trend_body_type",
                                     )
-                                )
-                            }
+                                } else Modifier
+                            ),
+                            contentPadding = PaddingValues(16.dp),
+                            onClick = { onBodyTypeClick(trendBodyPath) }
                         ) {
                             Column {
                                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -978,11 +1031,7 @@ private fun DetailMemberPickerDialog(
         title = title,
         summary = summary,
         onDismissRequest = onDismiss,
-        surface = {
-            Modifier
-                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
-                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
-        }
+        surface = glassDialogSurfaceForApp()
     ) {
         Column {
             series.forEach { s ->
@@ -1435,11 +1484,7 @@ fun MemberSelectionDialog(
         title = "切换成员",
         summary = "仅显示所选成员的测量趋势与记录",
         onDismissRequest = onDismiss,
-        surface = {
-            Modifier
-                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
-                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
-        }
+        surface = glassDialogSurfaceForApp()
     ) {
         Column {
             MemberRow("全部成员", "汇总所有家庭成员的记录", selectedMemberId == null, palette.accentBlue) {
@@ -1612,11 +1657,7 @@ fun HistoryRecordsScreen(
             summary = "${dateFormat.format(Date(target.measuredAtEpochMs))} · " +
                 "${WeightFormatter.formatWithUnit(target.weightKg, weightUnit)}，删除后无法撤销",
             onDismissRequest = { measurementToDelete = null },
-            surface = {
-                Modifier
-                    .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
-                    .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
-            }
+            surface = glassDialogSurfaceForApp()
         ) {
             Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1653,11 +1694,7 @@ fun HistoryRecordsScreen(
             title = "删除选中记录",
             summary = "删除选中的 $count 条记录，删除后无法撤销",
             onDismissRequest = { showBatchDeleteConfirm = false },
-            surface = {
-                Modifier
-                    .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
-                    .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
-            }
+            surface = glassDialogSurfaceForApp()
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1710,7 +1747,6 @@ fun HistoryRecordsScreen(
             title = "数字记录明细",
             // 副标题统一显示成员范围（全部成员 / 成员 XX），无记录时也保留人名标注
             subtitle = filterLabel,
-            heroKey = HeroKeys.RECORDS,
             onBack = onNavigateBack,
             actions = {
                 HyperPill(
@@ -1903,7 +1939,15 @@ fun MeasurementCard(
     // 卡片结构与「绑定体脂秤」页的设备卡同构：
     // 42dp 图标块 + 主副标题 + 右上操作 + 底部整宽按钮，卡片本身不再响应点击
     HyperCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().then(
+            if (!selectionMode && com.example.dianzicheng.ui.nav.LocalInNavDisplay.current) {
+                Modifier.navTransitionSource(
+                    com.example.dianzicheng.ui.nav.AppRoute.Detail(measurement.id),
+                    containerColor = hyperPalette.whiteCardVeilColor,
+                    sourceKey = "record_card_${measurement.id}",
+                )
+            } else Modifier
+        ),
         // 多选模式下整卡点击变为勾选，否则进详情
         onClick = {
             if (selectionMode) onToggleSelect() else onNavigateToDetail(measurement.id)
@@ -2141,10 +2185,10 @@ fun MeasurementDetailScreen(
                 weightKg = measurement.weightKg, heightCm = detailHeightCm
             ).band.label
         }
+        fun detailMetricPath(key: com.example.dianzicheng.domain.MetricKey): String =
+            buildMetricGuideRoute(key, detailValues, detailSex, detailAge, measurement.weightKg, detailHeightCm)
         val onDetailMetricClick: (com.example.dianzicheng.domain.MetricKey) -> Unit = { key ->
-            onNavigateToMetric(
-                buildMetricGuideRoute(key, detailValues, detailSex, detailAge, measurement.weightKg, detailHeightCm)
-            )
+            onNavigateToMetric(detailMetricPath(key))
         }
 
         Column(
@@ -2203,18 +2247,18 @@ fun MeasurementDetailScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                        DetailCell("BMI", if (measurement.bmi > 0.0) String.format(Locale.getDefault(), "%.1f", measurement.bmi) else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.BMI)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.BMI) }
-                        DetailCell("体脂率", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.bodyFatPct) else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.BODY_FAT)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.BODY_FAT) }
-                        DetailCell("水分", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.waterPct) else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.WATER)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.WATER) }
+                        DetailCell("BMI", if (measurement.bmi > 0.0) String.format(Locale.getDefault(), "%.1f", measurement.bmi) else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.BMI), navSourcePath = detailMetricPath(com.example.dianzicheng.domain.MetricKey.BMI)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.BMI) }
+                        DetailCell("体脂率", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.bodyFatPct) else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.BODY_FAT), navSourcePath = detailMetricPath(com.example.dianzicheng.domain.MetricKey.BODY_FAT)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.BODY_FAT) }
+                        DetailCell("水分", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.waterPct) else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.WATER), navSourcePath = detailMetricPath(com.example.dianzicheng.domain.MetricKey.WATER)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.WATER) }
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                        DetailCell("肌肉量", if (hasBia) "${WeightFormatter.format(measurement.muscleKg, weightUnit, 1)}${weightUnit.label}" else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.MUSCLE)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.MUSCLE) }
-                        DetailCell("蛋白质", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.proteinPct) else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.PROTEIN)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.PROTEIN) }
-                        DetailCell("骨量", if (hasBia) "${WeightFormatter.format(measurement.boneMassKg, weightUnit, 1)}${weightUnit.label}" else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.BONE)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.BONE) }
+                        DetailCell("肌肉量", if (hasBia) "${WeightFormatter.format(measurement.muscleKg, weightUnit, 1)}${weightUnit.label}" else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.MUSCLE), navSourcePath = detailMetricPath(com.example.dianzicheng.domain.MetricKey.MUSCLE)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.MUSCLE) }
+                        DetailCell("蛋白质", if (hasBia) String.format(Locale.getDefault(), "%.1f%%", measurement.proteinPct) else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.PROTEIN), navSourcePath = detailMetricPath(com.example.dianzicheng.domain.MetricKey.PROTEIN)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.PROTEIN) }
+                        DetailCell("骨量", if (hasBia) "${WeightFormatter.format(measurement.boneMassKg, weightUnit, 1)}${weightUnit.label}" else "--", Modifier.weight(1f), status = detailStatus(com.example.dianzicheng.domain.MetricKey.BONE), navSourcePath = detailMetricPath(com.example.dianzicheng.domain.MetricKey.BONE)) { onDetailMetricClick(com.example.dianzicheng.domain.MetricKey.BONE) }
                     }
 
                     if (measurement.ageUsed > 0 || measurement.algorithmId.isNotEmpty() ||
@@ -2261,7 +2305,11 @@ fun MeasurementDetailScreen(
                 weightKg = measurement.weightKg,
                 heightCm = detailHeightCm,
                 unit = weightUnit,
-                onMetricClick = onDetailMetricClick
+                // 分析行用 &src=analysis 生成独立 destination，避免与六宫格指标格
+                // 注册到同一 route 造成 Miuix 返回锚点捕获冲突（偶发丢失一镜到底）。
+                metricRoute = { key -> detailMetricPath(key) + "&src=analysis" },
+                onMetricClick = onDetailMetricClick,
+                onMetricRouteClick = { path -> onNavigateToMetric(path) }
             )
 
             // 体型卡：与首页/趋势页一致，点进体型详情页看九宫格判定与解释
@@ -2270,16 +2318,21 @@ fun MeasurementDetailScreen(
             ) else null
             if (detailBodyEval != null) {
                 Spacer(Modifier.height(12.dp))
+                val detailBodyPath = com.example.dianzicheng.ui.buildBodyTypeRoute(
+                    measurement.bodyFatPct, measurement.muscleKg,
+                    measurement.weightKg, detailSex, detailAge
+                )
                 HyperCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        onNavigateToBodyType(
-                            com.example.dianzicheng.ui.buildBodyTypeRoute(
-                                measurement.bodyFatPct, measurement.muscleKg,
-                                measurement.weightKg, detailSex, detailAge
+                    modifier = Modifier.fillMaxWidth().then(
+                        if (com.example.dianzicheng.ui.nav.LocalInNavDisplay.current) {
+                            Modifier.navTransitionSource(
+                                com.example.dianzicheng.ui.nav.AppRoute.BodyType(detailBodyPath),
+                                containerColor = hyperPalette.greenCardVeilColor,
+                                sourceKey = "detail_body_type",
                             )
-                        )
-                    }
+                        } else Modifier
+                    ),
+                    onClick = { onNavigateToBodyType(detailBodyPath) }
                 ) {
                     Column {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -2371,7 +2424,10 @@ private fun HealthAnalysisCard(
     weightKg: Double,
     heightCm: Double,
     unit: WeightUnit,
-    onMetricClick: (com.example.dianzicheng.domain.MetricKey) -> Unit
+    metricRoute: (com.example.dianzicheng.domain.MetricKey) -> String = { "" },
+    onMetricClick: (com.example.dianzicheng.domain.MetricKey) -> Unit,
+    /** 用完整 path 导航：与源绑定的 destination 严格一致，避免与六宫格撞车。 */
+    onMetricRouteClick: (String) -> Unit = { }
 ) {
     val palette = hyperPalette
     val keys = com.example.dianzicheng.domain.MetricKey.entries
@@ -2464,12 +2520,28 @@ private fun HealthAnalysisCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        // 一镜到底源：分析行从自身位置展开为指标详情页。
+                        // source 必须在 surface/clip 之前，且背景是不透明实色（= veil 色），
+                        // 否则录制层会叠在透明底上、返回时二次叠加闪色。
+                        .then(
+                            if (com.example.dianzicheng.ui.nav.LocalInNavDisplay.current) {
+                                val path = metricRoute(item.key)
+                                if (path.isNotEmpty()) Modifier.navTransitionSource(
+                                    com.example.dianzicheng.ui.nav.AppRoute.Metric(path),
+                                    containerColor = hyperPalette.cardVeilColor,
+                                    sourceKey = "analysis_${item.key.name}",
+                                ) else Modifier
+                            } else Modifier
+                        )
                         .clip(RoundedCornerShape(12.dp))
-                        .background(palette.trackBackground)
+                        .background(palette.cardVeilColor)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            onClick = { onMetricClick(item.key) }
+                            onClick = {
+                                val path = metricRoute(item.key)
+                                if (path.isNotEmpty()) onMetricRouteClick(path) else onMetricClick(item.key)
+                            }
                         )
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
@@ -2514,13 +2586,25 @@ private fun DetailCell(
     value: String,
     modifier: Modifier = Modifier,
     status: String? = null,
+    navSourcePath: String? = null,
     onClick: (() -> Unit)? = null
 ) {
     Column(
         modifier = modifier
             .height(72.dp)
+            // 一镜到底源：指标格从自身位置展开为指标详情页。
+            // source 必须在 surface/clip 之前；不透明实底 = veil 色，避免返回二次叠加闪色。
+            .then(
+                if (navSourcePath != null && com.example.dianzicheng.ui.nav.LocalInNavDisplay.current) {
+                    Modifier.navTransitionSource(
+                        com.example.dianzicheng.ui.nav.AppRoute.Metric(navSourcePath),
+                        containerColor = hyperPalette.cardVeilColor,
+                        sourceKey = "detail_cell_$navSourcePath",
+                    )
+                } else Modifier
+            )
             .clip(RoundedCornerShape(14.dp))
-            .background(hyperPalette.trackBackground)
+            .background(hyperPalette.cardVeilColor)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -2576,11 +2660,7 @@ fun RebindMemberDialog(
         title = "重新匹配成员",
         summary = "将 ${WeightFormatter.formatWithUnit(measurement.weightKg, unit)} 归属到所选成员，并按其身高年龄重算体成分",
         onDismissRequest = onDismiss,
-        surface = {
-            Modifier
-                .squircleSurface(color = MiuixTheme.colorScheme.background, cornerRadius = cornerRadius)
-                .squircleBorder(width = 1.dp, color = MiuixTheme.colorScheme.outline, cornerRadius = cornerRadius)
-        }
+        surface = glassDialogSurfaceForApp()
     ) {
         Column {
             if (members.isEmpty()) {

@@ -15,8 +15,8 @@ android {
         applicationId = "com.example.dianzicheng"
         minSdk = 26
         targetSdk = 36
-        versionCode = 44
-        versionName = "2.5.1"
+        versionCode = 60
+        versionName = "2.6.0-beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -52,8 +52,15 @@ android {
         }
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        // miuix-nav 0.9.5-rc06 的 inline 转场 API 以 JVM target 21 编译，
+        // 必须与之一致，否则内联时报「JVM 21 into JVM 11」错误。
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+    }
+    kotlin {
+        compilerOptions {
+            jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
+        }
     }
     buildFeatures {
         compose = true
@@ -72,6 +79,7 @@ dependencies {
     implementation(libs.miuix.glass)
     implementation(libs.miuix.material)
     implementation(libs.miuix.icons)
+    implementation(libs.miuix.nav)
     implementation(libs.androidx.compose.material.icons)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)

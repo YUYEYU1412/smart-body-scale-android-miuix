@@ -171,6 +171,8 @@ class MainActivity : ComponentActivity() {
         registerReceiver(bluetoothReceiver, filter)
 
         enableEdgeToEdge()
+        // 转场提帧：一镜到底动画期间临时拉高刷新率，结束后自动恢复
+        com.example.dianzicheng.ui.nav.AnimationBooster.initialize(this, window)
         setContent {
             val isPairingComplete by preferenceManager.isPairingComplete.collectAsState(initial = null)
             

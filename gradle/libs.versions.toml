@@ -15,7 +15,7 @@ lifecycle = "2.8.7"
 ksp = "2.3.6"
 healthConnect = "1.1.0-alpha10"
 okhttp = "4.12.0"
-miuix = "0.9.5-rc03"
+miuix = "0.9.5-rc06"
 materialIcons = "1.7.8"
 robolectric = "4.16"
 
@@ -49,6 +49,7 @@ miuix-glass = { group = "top.yukonga.miuix.kmp", name = "miuix-glass", version.r
 miuix-material = { group = "top.yukonga.miuix.kmp", name = "miuix-material", version.ref = "miuix" }
 miuix-icons = { group = "top.yukonga.miuix.kmp", name = "miuix-icons-symbol", version.ref = "miuix" }
 miuix-preference = { group = "top.yukonga.miuix.kmp", name = "miuix-preference", version.ref = "miuix" }
+miuix-nav = { group = "top.yukonga.miuix.kmp", name = "miuix-nav", version.ref = "miuix" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
