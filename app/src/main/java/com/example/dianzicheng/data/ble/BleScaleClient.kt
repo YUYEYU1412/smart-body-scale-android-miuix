@@ -1251,6 +1251,16 @@ class BleScaleClient(private val context: Context) {
     /** 连续多少帧 0x54 记录帧（约 700 ms 一帧）视为测量结束。 */
     private val AF45_RECORD_STREAK_END = 3
 
+    /** 常规无数据看门狗时长：超过该时长无数据视为用户已下秤。 */
+    private val WATCHDOG_TIMEOUT_MS = 2500L
+
+    /**
+     * AFU-B1 体重锁定后等待阻抗/0x54 记录帧期间的看门狗时长。
+     * 该阶段秤会暂停上报 3~5 秒测阻抗，属正常现象，不能按普通 2.5s 判下秤；
+     * 同时保留了兜底：用户中途放弃下秤且秤不再上报时，7 秒后仍会复位。
+     */
+    private val AF45_LOCKED_WATCHDOG_MS = 7000L
+
     /**
      * 向 QN 秤的写入特征（FFE3 / FFE2 / FFF2）写入一帧数据。
      *
@@ -1371,6 +1381,10 @@ class BleScaleClient(private val context: Context) {
                 when {
                     af45RecordStreak == AF45_RECORD_STREAK_END -> {
                         af45HasLiveWeightInSession = false
+                        // 本轮测量彻底结束，清零阻抗采信标志，否则下一轮称重若用户中途没下秤
+                        // （秤一直发 >=3kg 的非锁定实时帧，不走 weight<3 重置分支），
+                        // 标志仍为 true，新测出的 0x54 阻抗会被去重跳过，第二次称重直接丢掉体脂。
+                        af45ImpedanceEmitted = false
                         MultiScalePacketParser.ParsedScaleData(
                             weightKg = 0.0,
                             isStable = false,
@@ -1433,22 +1447,6 @@ class BleScaleClient(private val context: Context) {
             }
         }
         AppLogger.d(TAG, "收到原始蓝牙数据: $hexStr$parsedDetails")
-
-        // 重置 2.5s 无数据包超时定时器（下秤停测后，自动重置状态，确保下一次称重生成全新记录）
-        inactivityRunnable?.let { handler.removeCallbacks(it) }
-        val watchdog = Runnable {
-            AppLogger.d(TAG, "无数据超时 (2.5s): 用户已下秤，重置测量状态")
-            // 超时后将所有测量状态重置为 0，为下次称重做准备
-            _weight.value = 0.0
-            _isStable.value = false
-            _impedance.value = 0.0
-            finalLockReached = false
-            if (_connectionState.value == ConnectionState.MEASURING) {
-                _connectionState.value = ConnectionState.CONNECTED
-            }
-        }
-        inactivityRunnable = watchdog
-        handler.postDelayed(watchdog, 2500)  // 2500ms 无数据则认为用户已下秤
 
         // 更新测量结果
         scaleResult?.let { result ->
@@ -1515,6 +1513,29 @@ class BleScaleClient(private val context: Context) {
                 }
             }
         }
+
+        // 重置无数据包超时定时器（下秤停测后，自动重置状态，确保下一次称重生成全新记录）。
+        // 【关键修复】AFU-B1（AF45）在体重锁定后测阻抗期间会暂停上报数秒（实测 3.5s 左右），
+        // 随后才发带阻抗的 0x54 记录帧。若仍按 2.5s 判下秤，会在测体脂中途提前按「仅体重」
+        // 落库一次；之后秤重发的锁定帧被当成第二次称重，再落库一次完整体脂，
+        // 表现为一次称重「加载两次结果」。已锁定等待体脂时放宽看门狗。
+        inactivityRunnable?.let { handler.removeCallbacks(it) }
+        val awaitAf45Impedance = af45HasLiveWeightInSession && _isStable.value && _weight.value >= 3.0
+        val watchdogMs = if (awaitAf45Impedance) AF45_LOCKED_WATCHDOG_MS else WATCHDOG_TIMEOUT_MS
+        val watchdog = Runnable {
+            AppLogger.d(TAG, "无数据超时 (${watchdogMs}ms): 用户已下秤，重置测量状态")
+            // 超时后将所有测量状态重置为 0，为下次称重做准备
+            _weight.value = 0.0
+            _isStable.value = false
+            _impedance.value = 0.0
+            finalLockReached = false
+            af45HasLiveWeightInSession = false
+            if (_connectionState.value == ConnectionState.MEASURING) {
+                _connectionState.value = ConnectionState.CONNECTED
+            }
+        }
+        inactivityRunnable = watchdog
+        handler.postDelayed(watchdog, watchdogMs)
     }
 
     // -------------------------------------------------------------------------
