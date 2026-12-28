@@ -1104,7 +1104,7 @@ private fun MetricCell(
     val tone = com.example.dianzicheng.domain.MetricCatalog.bandToneFor(status ?: "")
     val accent = bandToneColor(tone)
     val palette = hyperPalette
-    // 指标格：圆角浅底框 + 大字 + 语义色小圆点表达状态（保留小红点设计，加回框框）。
+    // 指标格：圆角浅底框 + 大字 + 底部语义色状态文字（如 正常 / 偏胖 / 肥胖）。
     Column(
         modifier = modifier
             .height(76.dp)
@@ -1134,26 +1134,24 @@ private fun MetricCell(
             fontWeight = FontWeight.Normal,
             color = MiuixTheme.colorScheme.onSurfaceContainerVariant
         )
-        Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = value,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = MiuixTheme.colorScheme.onSurfaceContainer,
-                maxLines = 1
-            )
-            // 状态用一个极小的语义色圆点（取代原文字标签），不抢数字视觉
-            if (!status.isNullOrEmpty()) {
-                Spacer(Modifier.width(5.dp))
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(accent)
-                )
-            }
-        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = value,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = MiuixTheme.colorScheme.onSurfaceContainer,
+            maxLines = 1
+        )
+        // 状态行始终占位：有标签显示文字，无标签留空，保证六格高度完全一致。
+        // 与详情页同色标（偏低蓝 / 标准绿 / 偏高橙 / 肥胖红），两处观感一致。
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = status.orEmpty(),
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = accent,
+            maxLines = 1
+        )
     }
 }
 

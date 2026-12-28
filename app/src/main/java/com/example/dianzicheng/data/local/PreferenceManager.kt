@@ -77,6 +77,25 @@ class PreferenceManager(private val context: Context) {
     /** Zepp Life 云端 UserId */
     private val ZEPP_LIFE_USER_ID = stringPreferencesKey("zepp_life_user_id")
 
+    /** 小米运动健康（Mi Fitness）云端自动同步开关 */
+    private val MI_FIT_SYNC_ENABLED = booleanPreferencesKey("mi_fit_sync_enabled")
+    /** 小米账号（邮箱/手机号） */
+    private val MI_FIT_ACCOUNT = stringPreferencesKey("mi_fit_account")
+    /** 小米账号密码 */
+    private val MI_FIT_PASSWORD = stringPreferencesKey("mi_fit_password")
+    /** 小米云会话凭据（用于免密直连与刷新） */
+    private val MI_FIT_USER_ID = stringPreferencesKey("mi_fit_user_id")
+    private val MI_FIT_SSECURITY = stringPreferencesKey("mi_fit_ssecurity")
+    private val MI_FIT_SERVICE_TOKEN = stringPreferencesKey("mi_fit_service_token")
+    private val MI_FIT_PASS_TOKEN = stringPreferencesKey("mi_fit_pass_token")
+    private val MI_FIT_DEVICE_ID = stringPreferencesKey("mi_fit_device_id")
+    private val MI_FIT_REGION = stringPreferencesKey("mi_fit_region")
+    private val MI_FIT_C_USER_ID = stringPreferencesKey("mi_fit_c_user_id")
+    /** 小米账号昵称（来自小米云资料接口） */
+    private val MI_FIT_NICKNAME = stringPreferencesKey("mi_fit_nickname")
+    /** 小米账号头像（Base64 编码图片，离线缓存） */
+    private val MI_FIT_AVATAR_BASE64 = stringPreferencesKey("mi_fit_avatar_base64")
+
     /** 上次查看历史记录明细的时间戳（用于右上角未读角标计数） */
     private val LAST_VIEWED_RECORDS_TIME = longPreferencesKey("last_viewed_records_time")
 
@@ -161,6 +180,38 @@ class PreferenceManager(private val context: Context) {
     /** Zepp Life UserId */
     val zeppLifeUserId: Flow<String> = context.dataStore.data
         .map { preferences -> preferences[ZEPP_LIFE_USER_ID] ?: "" }
+
+    /** 小米运动健康云端自动同步开关，默认关闭 */
+    val miFitSyncEnabled: Flow<Boolean> = context.dataStore.data
+        .map { preferences -> preferences[MI_FIT_SYNC_ENABLED] ?: false }
+
+    /** 小米账号与密码 */
+    val miFitAccount: Flow<String> = context.dataStore.data
+        .map { preferences -> preferences[MI_FIT_ACCOUNT] ?: "" }
+    val miFitPassword: Flow<String> = context.dataStore.data
+        .map { preferences -> preferences[MI_FIT_PASSWORD] ?: "" }
+
+    /** 小米云完整会话凭据（聚合） */
+    val miFitCredentials: Flow<com.example.dianzicheng.data.sync.MiFitCredentials> = context.dataStore.data
+        .map { p ->
+            com.example.dianzicheng.data.sync.MiFitCredentials(
+                userId = p[MI_FIT_USER_ID] ?: "",
+                ssecurity = p[MI_FIT_SSECURITY] ?: "",
+                serviceToken = p[MI_FIT_SERVICE_TOKEN] ?: "",
+                passToken = p[MI_FIT_PASS_TOKEN] ?: "",
+                deviceId = p[MI_FIT_DEVICE_ID] ?: "",
+                region = p[MI_FIT_REGION] ?: "cn",
+                cUserId = p[MI_FIT_C_USER_ID] ?: "",
+            )
+        }
+
+    /** 小米账号昵称 */
+    val miFitNickname: Flow<String> = context.dataStore.data
+        .map { preferences -> preferences[MI_FIT_NICKNAME] ?: "" }
+
+    /** 小米账号头像（Base64） */
+    val miFitAvatarBase64: Flow<String> = context.dataStore.data
+        .map { preferences -> preferences[MI_FIT_AVATAR_BASE64] ?: "" }
 
     /** 上次查看历史记录明细的时间戳（毫秒），默认 0L */
     val lastViewedRecordsTime: Flow<Long> = context.dataStore.data
@@ -277,6 +328,89 @@ class PreferenceManager(private val context: Context) {
             preferences[ZEPP_LIFE_APP_TOKEN] = token
             preferences[ZEPP_LIFE_USER_ID] = userId
         }
+    }
+
+    /** 更新小米运动健康云端同步开关 */
+    suspend fun setMiFitSyncEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[MI_FIT_SYNC_ENABLED] = enabled
+        }
+    }
+
+    /** 保存小米运动健康账号与密码 */
+    suspend fun saveMiFitAccount(account: String, password: String) {
+        context.dataStore.edit { preferences ->
+            preferences[MI_FIT_ACCOUNT] = account
+            preferences[MI_FIT_PASSWORD] = password
+        }
+    }
+
+    /** 保存小米运动健康云会话凭据（登录成功或免密直连） */
+    suspend fun saveMiFitCredentials(c: com.example.dianzicheng.data.sync.MiFitCredentials) {
+        context.dataStore.edit { preferences ->
+            preferences[MI_FIT_USER_ID] = c.userId
+            preferences[MI_FIT_SSECURITY] = c.ssecurity
+            preferences[MI_FIT_SERVICE_TOKEN] = c.serviceToken
+            preferences[MI_FIT_PASS_TOKEN] = c.passToken
+            preferences[MI_FIT_DEVICE_ID] = c.deviceId
+            preferences[MI_FIT_REGION] = c.region
+            preferences[MI_FIT_C_USER_ID] = c.cUserId
+        }
+    }
+
+    /** 保存小米账号昵称与头像缓存 */
+    suspend fun saveMiFitProfile(nickname: String, avatarBase64: String) {
+        context.dataStore.edit { preferences ->
+            if (nickname.isNotBlank()) preferences[MI_FIT_NICKNAME] = nickname
+            if (avatarBase64.isNotBlank()) preferences[MI_FIT_AVATAR_BASE64] = avatarBase64
+        }
+    }
+
+    /** 退出小米账号登录：清除凭据、账号密码与资料缓存，关闭自动同步（保留设备 ID 以维持设备信任） */
+    suspend fun clearMiFitLogin() {
+        context.dataStore.edit { preferences ->
+            preferences.remove(MI_FIT_USER_ID)
+            preferences.remove(MI_FIT_SSECURITY)
+            preferences.remove(MI_FIT_SERVICE_TOKEN)
+            preferences.remove(MI_FIT_PASS_TOKEN)
+            preferences.remove(MI_FIT_REGION)
+            preferences.remove(MI_FIT_C_USER_ID)
+            preferences.remove(MI_FIT_ACCOUNT)
+            preferences.remove(MI_FIT_PASSWORD)
+            preferences.remove(MI_FIT_NICKNAME)
+            preferences.remove(MI_FIT_AVATAR_BASE64)
+            preferences[MI_FIT_SYNC_ENABLED] = false
+        }
+    }
+
+    /** 只更新小米云 passToken（头像接口换取 passportapi 会话时小米会轮换） */
+    suspend fun updateMiFitPassToken(token: String) {
+        if (token.isBlank()) return
+        context.dataStore.edit { preferences ->
+            preferences[MI_FIT_PASS_TOKEN] = token
+        }
+    }
+
+    /** 只更新小米云 serviceToken（会话刷新后） */
+    suspend fun updateMiFitServiceToken(token: String) {
+        context.dataStore.edit { preferences ->
+            preferences[MI_FIT_SERVICE_TOKEN] = token
+        }
+    }
+
+    /**
+     * 读取或生成稳定的小米设备 ID（deviceId）。
+     * 与源项目一致：稳定设备标识能减少小米对「账号密码登录」的二次验证要求。
+     */
+    suspend fun ensureMiFitDeviceId(): String {
+        val data = context.dataStore.data.first()
+        val existing = data[MI_FIT_DEVICE_ID]?.takeIf { it.isNotBlank() }
+        if (existing != null) return existing
+        val generated = com.example.dianzicheng.data.sync.MiFitnessAuth.generateDeviceId()
+        context.dataStore.edit { preferences ->
+            preferences[MI_FIT_DEVICE_ID] = generated
+        }
+        return generated
     }
 
     /** 保存上次查看历史记录明细的时间戳 */

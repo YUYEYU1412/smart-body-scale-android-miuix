@@ -15,8 +15,8 @@ android {
         applicationId = "com.example.dianzicheng"
         minSdk = 26
         targetSdk = 36
-        versionCode = 60
-        versionName = "2.6.0-beta"
+        versionCode = 65
+        versionName = "2.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

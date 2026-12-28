@@ -36,6 +36,7 @@ import com.example.dianzicheng.data.backup.WebDavManager
 import com.example.dianzicheng.data.health.HealthConnectManager
 import com.example.dianzicheng.data.phicomm.PhicommS7Manager
 import com.example.dianzicheng.data.sync.ZeppLifeSyncManager
+import com.example.dianzicheng.data.sync.MiFitnessSyncManager
 
 class MainActivity : ComponentActivity() {
     private lateinit var database: AppDatabase
@@ -48,6 +49,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var localBackupManager: LocalBackupManager
     private lateinit var phicommS7Manager: PhicommS7Manager
     private lateinit var zeppLifeSyncManager: ZeppLifeSyncManager
+    private lateinit var miFitnessSyncManager: MiFitnessSyncManager
 
     private var scaleViewModelRef: ScaleViewModel? = null
 
@@ -129,6 +131,7 @@ class MainActivity : ComponentActivity() {
         localBackupManager = LocalBackupManager(applicationContext, database.scaleDao(), preferenceManager)
         phicommS7Manager = PhicommS7Manager(applicationContext)
         zeppLifeSyncManager = ZeppLifeSyncManager(preferenceManager)
+        miFitnessSyncManager = MiFitnessSyncManager(preferenceManager)
 
         checkPermissions()
 
@@ -187,7 +190,8 @@ class MainActivity : ComponentActivity() {
                                 preferenceManager,
                                 healthConnectManager,
                                 phicommS7Manager,
-                                zeppLifeSyncManager
+                                zeppLifeSyncManager,
+                                miFitnessSyncManager
                             ) as T
                         }
                     }
@@ -212,7 +216,8 @@ class MainActivity : ComponentActivity() {
                                 healthConnectManager,
                                 scaleRepository,
                                 zeppLifeSyncManager,
-                                localBackupManager
+                                localBackupManager,
+                                miFitnessSyncManager
                             ) as T
                         }
                     }

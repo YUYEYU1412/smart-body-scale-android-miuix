@@ -44,7 +44,8 @@ class ProfileViewModel(
     private val healthConnectManager: HealthConnectManager? = null,
     private val scaleRepository: ScaleRepository? = null,
     private val zeppLifeSyncManager: ZeppLifeSyncManager? = null,
-    private val localBackupManager: LocalBackupManager? = null
+    private val localBackupManager: LocalBackupManager? = null,
+    private val miFitnessSyncManager: com.example.dianzicheng.data.sync.MiFitnessSyncManager? = null
 ) : ViewModel() {
 
     // ── 家庭成员 ──────────────────────────────────────────────────────────────
@@ -153,6 +154,48 @@ class ProfileViewModel(
     /** Zepp Life UserId */
     val zeppLifeUserId: StateFlow<String> = preferenceManager.zeppLifeUserId
         .stateIn(viewModelScope, SharingStarted.Lazily, "")
+
+    /** 小米运动健康云端自动同步开关 */
+    val miFitSyncEnabled: StateFlow<Boolean> = preferenceManager.miFitSyncEnabled
+        .stateIn(viewModelScope, SharingStarted.Lazily, false)
+
+    /** 小米运动健康云会话凭据 */
+    val miFitCredentials: StateFlow<com.example.dianzicheng.data.sync.MiFitCredentials> =
+        preferenceManager.miFitCredentials.stateIn(
+            viewModelScope, SharingStarted.Lazily,
+            com.example.dianzicheng.data.sync.MiFitCredentials("", "", "", "", "", "cn")
+        )
+
+    /** 小米账号（手机号 / 邮箱） */
+    val miFitAccount: StateFlow<String> = preferenceManager.miFitAccount
+        .stateIn(viewModelScope, SharingStarted.Lazily, "")
+
+    /** 小米账号昵称（云资料） */
+    val miFitNickname: StateFlow<String> = preferenceManager.miFitNickname
+        .stateIn(viewModelScope, SharingStarted.Lazily, "")
+
+    /** 小米账号头像 Base64（云资料缓存） */
+    val miFitAvatarBase64: StateFlow<String> = preferenceManager.miFitAvatarBase64
+        .stateIn(viewModelScope, SharingStarted.Lazily, "")
+
+    fun toggleMiFitSync(enabled: Boolean) {
+        viewModelScope.launch { preferenceManager.setMiFitSyncEnabled(enabled) }
+    }
+
+    /** 刷新小米账号昵称与头像（打开登录管理弹窗时调用） */
+    fun refreshMiFitProfile() {
+        val manager = miFitnessSyncManager ?: return
+        viewModelScope.launch { manager.refreshProfile() }
+    }
+
+    /** 退出小米账号登录 */
+    fun logoutMiFit() {
+        val manager = miFitnessSyncManager
+        viewModelScope.launch {
+            manager?.logout() ?: preferenceManager.clearMiFitLogin()
+            _miFitLoginStep.value = com.example.dianzicheng.data.sync.MiFitnessSyncManager.LoginStep.None
+        }
+    }
 
     // ── WebDAV 配置 ───────────────────────────────────────────────────────────
 
@@ -475,6 +518,90 @@ class ProfileViewModel(
                 _statusMessage.value = "最新测量数据已成功同步至 Zepp Life 云端！"
             } else {
                 _statusMessage.value = "同步失败: ${result.exceptionOrNull()?.localizedMessage}"
+            }
+        }
+    }
+
+    // ── 小米运动健康（Mi Fitness）同步 ────────────────────────────────────────
+
+    /** 小米登录当前步骤（账号密码 / 图形验证码 / 短信验证码 / 完成 / 失败） */
+    val miFitLoginStep: StateFlow<com.example.dianzicheng.data.sync.MiFitnessSyncManager.LoginStep> =
+        MutableStateFlow(com.example.dianzicheng.data.sync.MiFitnessSyncManager.LoginStep.None)
+    private val _miFitLoginStep = miFitLoginStep as MutableStateFlow<com.example.dianzicheng.data.sync.MiFitnessSyncManager.LoginStep>
+
+    fun resetMiFitLogin() {
+        _miFitLoginStep.value = com.example.dianzicheng.data.sync.MiFitnessSyncManager.LoginStep.None
+    }
+
+    /** 小米账号密码登录（第一步） */
+    fun loginMiFit(account: String, password: String) {
+        val manager = miFitnessSyncManager ?: run {
+            _miFitLoginStep.value = com.example.dianzicheng.data.sync.MiFitnessSyncManager.LoginStep.Failed("同步管理器未就绪")
+            return
+        }
+        viewModelScope.launch {
+            _isOperating.value = true
+            _miFitLoginStep.value = manager.login(account.trim(), password)
+            _isOperating.value = false
+        }
+    }
+
+    /** 提交图形验证码 */
+    fun submitMiFitCaptcha(code: String, ick: String) {
+        val manager = miFitnessSyncManager ?: return
+        viewModelScope.launch {
+            _isOperating.value = true
+            _miFitLoginStep.value = manager.submitCaptcha(code, ick)
+            _isOperating.value = false
+        }
+    }
+
+    /** 刷新图形验证码 */
+    fun refreshMiFitCaptcha() {
+        val manager = miFitnessSyncManager ?: return
+        viewModelScope.launch {
+            _isOperating.value = true
+            _miFitLoginStep.value = manager.refreshCaptcha()
+            _isOperating.value = false
+        }
+    }
+
+    /** 提交短信/邮箱验证码 */
+    fun verifyMiFitOtp(code: String) {
+        val manager = miFitnessSyncManager ?: return
+        viewModelScope.launch {
+            _isOperating.value = true
+            _miFitLoginStep.value = manager.verifyOtp(code)
+            _isOperating.value = false
+        }
+    }
+
+    /** 重新发送验证码 */
+    fun resendMiFitOtp() {
+        val manager = miFitnessSyncManager ?: return
+        viewModelScope.launch {
+            _isOperating.value = true
+            _miFitLoginStep.value = manager.resendOtp()
+            _isOperating.value = false
+        }
+    }
+
+    /** 立即上传最新一条记录到小米运动健康 */
+    fun syncLatestToMiFit() {
+        val manager = miFitnessSyncManager ?: return
+        viewModelScope.launch {
+            val latest = scaleRepository?.getLatestMeasurement()
+            if (latest == null) {
+                _statusMessage.value = "暂无测量记录可上传"
+                return@launch
+            }
+            _isOperating.value = true
+            val result = manager.uploadMeasurement(latest)
+            _isOperating.value = false
+            _statusMessage.value = if (result.isSuccess) {
+                "已同步至小米运动健康：${result.getOrThrow()}"
+            } else {
+                "小米运动健康同步失败：${result.exceptionOrNull()?.localizedMessage}"
             }
         }
     }

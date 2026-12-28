@@ -44,7 +44,8 @@ class ScaleViewModel(
     private val preferenceManager: PreferenceManager? = null,
     private val healthConnectManager: HealthConnectManager? = null,
     private val phicommS7Manager: PhicommS7Manager? = null,
-    private val zeppLifeSyncManager: ZeppLifeSyncManager? = null
+    private val zeppLifeSyncManager: ZeppLifeSyncManager? = null,
+    private val miFitnessSyncManager: com.example.dianzicheng.data.sync.MiFitnessSyncManager? = null
 ) : ViewModel() {
 
     /** 对外暴露的 UI 状态，使用 StateFlow 保证只读性 */
@@ -1235,6 +1236,19 @@ class ScaleViewModel(
                     }
                 } catch (e: Exception) {
                     AppLogger.e(TAG, "Zepp Life 云端同步异常: ${e.message}")
+                }
+            }
+
+            // 3. 小米运动健康（Mi Fitness / 小米云）同步
+            val miFit = miFitnessSyncManager
+            if (miFit != null) {
+                try {
+                    if (prefs.miFitSyncEnabled.first()) {
+                        AppLogger.i(TAG, "称重完成，触发小米运动健康云端同步...")
+                        miFit.uploadMeasurement(measurement)
+                    }
+                } catch (e: Exception) {
+                    AppLogger.e(TAG, "小米运动健康同步异常: ${e.message}")
                 }
             }
         }

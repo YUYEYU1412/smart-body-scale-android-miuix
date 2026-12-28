@@ -1,12 +1,14 @@
 package com.example.dianzicheng.ui
 
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +43,8 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
@@ -65,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -144,6 +149,12 @@ fun ProfileScreen(
     val zeppLifePassword by viewModel.zeppLifePassword.collectAsState()
     val zeppLifeAppToken by viewModel.zeppLifeAppToken.collectAsState()
     val zeppLifeUserId by viewModel.zeppLifeUserId.collectAsState()
+    val miFitSyncEnabled by viewModel.miFitSyncEnabled.collectAsState()
+    val miFitCredentials by viewModel.miFitCredentials.collectAsState()
+    val miFitLoginStep by viewModel.miFitLoginStep.collectAsState()
+    val miFitAccount by viewModel.miFitAccount.collectAsState()
+    val miFitNickname by viewModel.miFitNickname.collectAsState()
+    val miFitAvatarBase64 by viewModel.miFitAvatarBase64.collectAsState()
 
     val coroutineScope = rememberCoroutineScope()
     var pendingBatchSyncAfterPermission by remember { mutableStateOf(false) }
@@ -251,6 +262,22 @@ fun ProfileScreen(
             viewModel.testZeppLifeConnection(acc, pass, token, uid, onResult)
         },
         onSyncLatestToZeppLife = { viewModel.syncLatestToZeppLife() },
+        miFitSyncEnabled = miFitSyncEnabled,
+        onToggleMiFitSync = { viewModel.toggleMiFitSync(it) },
+        miFitConfigured = miFitCredentials.isUsable,
+        miFitAccount = miFitAccount,
+        miFitNickname = miFitNickname,
+        miFitAvatarBase64 = miFitAvatarBase64,
+        onRefreshMiFitProfile = { viewModel.refreshMiFitProfile() },
+        onLogoutMiFit = { viewModel.logoutMiFit() },
+        miFitLoginStep = miFitLoginStep,
+        onLoginMiFit = { acc, pass -> viewModel.loginMiFit(acc, pass) },
+        onSubmitMiFitCaptcha = { code, ick -> viewModel.submitMiFitCaptcha(code, ick) },
+        onRefreshMiFitCaptcha = { viewModel.refreshMiFitCaptcha() },
+        onVerifyMiFitOtp = { code -> viewModel.verifyMiFitOtp(code) },
+        onResendMiFitOtp = { viewModel.resendMiFitOtp() },
+        onResetMiFitLogin = { viewModel.resetMiFitLogin() },
+        onSyncLatestToMiFit = { viewModel.syncLatestToMiFit() },
         webdavUrl = webdavUrl,
         webdavUsername = webdavUsername,
         webdavPassword = webdavPassword,
@@ -407,6 +434,23 @@ fun ProfileContent(
     onSaveZeppLifeConfig: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     onTestZeppLifeConnection: (String, String, String, String, (Boolean, String) -> Unit) -> Unit = { _, _, _, _, _ -> },
     onSyncLatestToZeppLife: () -> Unit = {},
+    miFitSyncEnabled: Boolean = false,
+    onToggleMiFitSync: (Boolean) -> Unit = {},
+    miFitConfigured: Boolean = false,
+    miFitAccount: String = "",
+    miFitNickname: String = "",
+    miFitAvatarBase64: String = "",
+    onRefreshMiFitProfile: () -> Unit = {},
+    onLogoutMiFit: () -> Unit = {},
+    miFitLoginStep: com.example.dianzicheng.data.sync.MiFitnessSyncManager.LoginStep =
+        com.example.dianzicheng.data.sync.MiFitnessSyncManager.LoginStep.None,
+    onLoginMiFit: (String, String) -> Unit = { _, _ -> },
+    onSubmitMiFitCaptcha: (String, String) -> Unit = { _, _ -> },
+    onRefreshMiFitCaptcha: () -> Unit = {},
+    onVerifyMiFitOtp: (String) -> Unit = {},
+    onResendMiFitOtp: () -> Unit = {},
+    onResetMiFitLogin: () -> Unit = {},
+    onSyncLatestToMiFit: () -> Unit = {},
     webdavUrl: String = "",
     webdavUsername: String = "",
     webdavPassword: String = "",
@@ -433,6 +477,7 @@ fun ProfileContent(
     var showScaleModelDialog by remember { mutableStateOf(false) }
     var showRecalcConfirm by remember { mutableStateOf(false) }
     var showZeppDialog by remember { mutableStateOf(false) }
+    var showMiFitDialog by remember { mutableStateOf(false) }
     var showHealthConnectDialog by remember { mutableStateOf(false) }
     var memberToDelete by remember { mutableStateOf<FamilyMember?>(null) }
     var memberToEdit by remember { mutableStateOf<FamilyMember?>(null) }
@@ -512,6 +557,21 @@ fun ProfileContent(
                             else -> "未配置"
                         },
                         onClick = { showZeppDialog = true }
+                    )
+                    SettingDivider()
+                    SettingRow(
+                        icon = Icons.Rounded.CloudSync,
+                        accent = palette.accentGreen,
+                        title = "小米运动健康同步",
+                        summary = when {
+                            miFitConfigured && miFitSyncEnabled -> "${miFitNickname.ifBlank { "已登录小米账号" }} · 自动同步已开启"
+                            miFitConfigured -> miFitNickname.ifBlank { "已登录小米账号" }
+                            else -> "未配置"
+                        },
+                        onClick = {
+                            onRefreshMiFitProfile()
+                            showMiFitDialog = true
+                        }
                     )
                 }
             }
@@ -875,6 +935,28 @@ fun ProfileContent(
             onTest = { acc, pass, token, uid, onResult ->
                 onTestZeppLifeConnection(acc, pass, token, uid, onResult)
             },
+            isOperating = isOperating
+        )
+    }
+
+    if (showMiFitDialog) {
+        MiFitConfigDialog(
+            syncEnabled = miFitSyncEnabled,
+            onToggleSync = onToggleMiFitSync,
+            onSyncLatest = onSyncLatestToMiFit,
+            isLoggedIn = miFitConfigured,
+            account = miFitAccount,
+            nickname = miFitNickname,
+            avatarBase64 = miFitAvatarBase64,
+            onLogout = onLogoutMiFit,
+            loginStep = miFitLoginStep,
+            onLogin = onLoginMiFit,
+            onSubmitCaptcha = onSubmitMiFitCaptcha,
+            onRefreshCaptcha = onRefreshMiFitCaptcha,
+            onVerifyOtp = onVerifyMiFitOtp,
+            onResendOtp = onResendMiFitOtp,
+            onResetLogin = onResetMiFitLogin,
+            onDismiss = { showMiFitDialog = false; onResetMiFitLogin() },
             isOperating = isOperating
         )
     }
@@ -1669,4 +1751,332 @@ private fun LogRow(entry: AppLogger.LogEntry, timeFmt: SimpleDateFormat) {
             modifier = Modifier.weight(1f)
         )
     }
+}
+
+/**
+ * 小米运动健康（Mi Fitness）登录管理：
+ * - 未登录：输入账号密码 → 点登录 → 若触发风控则显示图形验证码或短信验证码输入框 → 输入验证码完成登录。
+ * - 已登录：显示小米账号头像、昵称与已连接状态，支持自动上传开关、手动上传与退出登录。
+ */
+@Composable
+fun MiFitConfigDialog(
+    syncEnabled: Boolean = false,
+    onToggleSync: (Boolean) -> Unit = {},
+    onSyncLatest: () -> Unit = {},
+    isLoggedIn: Boolean = false,
+    account: String = "",
+    nickname: String = "",
+    avatarBase64: String = "",
+    onLogout: () -> Unit = {},
+    loginStep: com.example.dianzicheng.data.sync.MiFitnessSyncManager.LoginStep =
+        com.example.dianzicheng.data.sync.MiFitnessSyncManager.LoginStep.None,
+    onLogin: (String, String) -> Unit = { _, _ -> },
+    onSubmitCaptcha: (String, String) -> Unit = { _, _ -> },
+    onRefreshCaptcha: () -> Unit = {},
+    onVerifyOtp: (String) -> Unit = {},
+    onResendOtp: () -> Unit = {},
+    onResetLogin: () -> Unit = {},
+    onDismiss: () -> Unit,
+    isOperating: Boolean = false
+) {
+    var accountInput by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var captchaCode by remember { mutableStateOf("") }
+    var otpCode by remember { mutableStateOf("") }
+    val palette = hyperPalette
+    val displayName = nickname.ifBlank { account.ifBlank { "小米账号" } }
+    val avatarBitmap = remember(avatarBase64) {
+        runCatching {
+            if (avatarBase64.isBlank()) return@runCatching null
+            val bytes = android.util.Base64.decode(avatarBase64, android.util.Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()
+    }
+
+    OverlayDialog(
+        show = true,
+        title = "小米运动健康同步",
+        summary = if (isLoggedIn) "已登录小米账号，体重与体成分将同步到小米运动健康"
+        else "输入小米账号密码登录，体重与体成分将同步到小米运动健康",
+        onDismissRequest = onDismiss,
+        surface = glassDialogSurfaceForApp()
+    ) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+        ) {
+            // ── 已登录：账号卡片（头像 / 昵称 / 已连接）────────────────────
+            if (isLoggedIn) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(palette.trackBackground)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(palette.accentBlue.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (avatarBitmap != null) {
+                            Image(
+                                bitmap = avatarBitmap.asImageBitmap(),
+                                contentDescription = "小米账号头像",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Text(
+                                text = displayName.take(1).uppercase(),
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.accentBlue
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = displayName,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MiuixTheme.colorScheme.onSurfaceContainer,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            HyperPill(
+                                text = "已连接",
+                                contentColor = palette.accentGreen,
+                                containerColor = palette.accentGreen.copy(alpha = 0.13f),
+                                fontSize = 10f
+                            )
+                        }
+                        if (account.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = maskMiAccount(account),
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                            )
+                        }
+                        Spacer(Modifier.height(1.dp))
+                        Text(
+                            text = "小米运动健康账号",
+                            fontSize = 11.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+
+            // ── 自动同步开关 ────────────────────────────────────────────────
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.trackBackground)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("自动上传到小米运动健康", fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurfaceContainer)
+                    Text("称重保存后自动推送体重与体成分", fontSize = 11.5.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                }
+                Switch(checked = syncEnabled, onCheckedChange = onToggleSync)
+            }
+            if (syncEnabled) {
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = onSyncLatest,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !isOperating,
+                    colors = ButtonDefaults.buttonColors(
+                        color = palette.trackBackground,
+                        contentColor = MiuixTheme.colorScheme.onSurfaceContainer
+                    )
+                ) {
+                    Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("立即上传最新测量数据", fontSize = 14.sp)
+                }
+            }
+
+            if (isLoggedIn) {
+                // ── 已登录：退出登录 ────────────────────────────────────────
+                Spacer(Modifier.height(14.dp))
+                Button(
+                    onClick = onLogout,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        color = palette.accentRed.copy(alpha = 0.12f),
+                        contentColor = palette.accentRed
+                    )
+                ) {
+                    Text("退出登录", fontSize = 15.sp)
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "退出后将删除本机保存的小米账号凭据并关闭自动同步，小米运动健康云端已有数据不受影响。",
+                    fontSize = 11.sp, lineHeight = 16.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                )
+            } else {
+                // ── 未登录：账号密码 + 验证码流程 ────────────────────────────
+                Spacer(Modifier.height(14.dp))
+                TextField(
+                    value = accountInput,
+                    onValueChange = { accountInput = it },
+                    label = "小米账号（手机号 / 邮箱）",
+                    singleLine = true,
+                    modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(16.dp)).fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                TextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = "小米账号密码",
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(16.dp)).fillMaxWidth()
+                )
+
+                // ── 图形验证码 ────────────────────────────────────────────────
+                if (loginStep is com.example.dianzicheng.data.sync.MiFitnessSyncManager.LoginStep.PictureCaptcha) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(loginStep.message, fontSize = 12.5.sp,
+                        color = MiuixTheme.colorScheme.primary)
+                    Spacer(Modifier.height(8.dp))
+                    val bmp = remember(loginStep.imageBytes) {
+                        BitmapFactory.decodeByteArray(loginStep.imageBytes, 0, loginStep.imageBytes.size)
+                    }
+                    bmp?.let {
+                        Image(
+                            bitmap = it.asImageBitmap(),
+                            contentDescription = "图形验证码",
+                            modifier = Modifier
+                                .height(56.dp)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .clickable { onRefreshCaptcha() }
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text("看不清？点图片刷新", fontSize = 11.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceContainerVariant)
+                    Spacer(Modifier.height(8.dp))
+                    TextField(
+                        value = captchaCode,
+                        onValueChange = { captchaCode = it },
+                        label = "输入图形验证码",
+                        singleLine = true,
+                        modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(16.dp)).fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = { onSubmitCaptcha(captchaCode, loginStep.ick) },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isOperating && captchaCode.isNotBlank(),
+                        colors = ButtonDefaults.buttonColorsPrimary()
+                    ) {
+                        Text("提交验证码", fontSize = 15.sp)
+                    }
+                }
+
+                // ── 短信 / 邮箱验证码 ────────────────────────────────────────
+                if (loginStep is com.example.dianzicheng.data.sync.MiFitnessSyncManager.LoginStep.Otp) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(loginStep.message, fontSize = 12.5.sp,
+                        color = MiuixTheme.colorScheme.primary)
+                    Spacer(Modifier.height(8.dp))
+                    TextField(
+                        value = otpCode,
+                        onValueChange = { otpCode = it },
+                        label = "输入短信/邮箱验证码",
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(16.dp)).fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = { onVerifyOtp(otpCode) },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isOperating && otpCode.isNotBlank(),
+                        colors = ButtonDefaults.buttonColorsPrimary()
+                    ) {
+                        Text("验证并登录", fontSize = 15.sp)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { onResendOtp() },
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Text("重新发送验证码", fontSize = 12.sp, color = MiuixTheme.colorScheme.primary)
+                    }
+                }
+
+                // ── 登录按钮 / 结果提示 ─────────────────────────────────────
+                if (loginStep !is com.example.dianzicheng.data.sync.MiFitnessSyncManager.LoginStep.PictureCaptcha &&
+                    loginStep !is com.example.dianzicheng.data.sync.MiFitnessSyncManager.LoginStep.Otp
+                ) {
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            if (accountInput.isBlank() || password.isBlank()) {
+                                onResetLogin()
+                                return@Button
+                            }
+                            onLogin(accountInput, password)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isOperating,
+                        colors = ButtonDefaults.buttonColorsPrimary()
+                    ) {
+                        Text(if (isOperating) "正在登录…" else "登录", fontSize = 15.sp)
+                    }
+                }
+
+                when (loginStep) {
+                    is com.example.dianzicheng.data.sync.MiFitnessSyncManager.LoginStep.Done ->
+                        Text(loginStep.message, fontSize = 12.5.sp, color = palette.accentGreen,
+                            modifier = Modifier.padding(top = 10.dp))
+                    is com.example.dianzicheng.data.sync.MiFitnessSyncManager.LoginStep.Failed ->
+                        Text(loginStep.message, fontSize = 12.5.sp, color = palette.accentRed,
+                            modifier = Modifier.padding(top = 10.dp))
+                    else -> Unit
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    "说明：小米运动健康与 Zepp Life 是不同平台、不同账号体系。若触发图形验证码或短信验证，" +
+                        "直接在上方输入即可完成登录；凭据仅保存在本机，不参与备份。",
+                    fontSize = 11.sp, lineHeight = 16.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceContainerVariant
+                )
+            }
+        }
+    }
+}
+
+/** 手机号保留前 3 后 4，邮箱保留前缀前 2 位与域名。 */
+private fun maskMiAccount(raw: String): String {
+    val s = raw.trim()
+    if (s.contains("@")) {
+        val local = s.substringBefore("@")
+        val domain = s.substringAfter("@")
+        val maskedLocal = if (local.length <= 2) "${local.take(1)}***" else "${local.take(2)}***"
+        return "$maskedLocal@$domain"
+    }
+    return if (s.length >= 7) "${s.take(3)}****${s.takeLast(4)}" else s
 }
